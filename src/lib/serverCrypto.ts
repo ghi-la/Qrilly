@@ -168,8 +168,8 @@ export const CLIENT_ENCRYPTED_PATHS = [
 
 /**
  * Fields on an Invoice document that are encrypted at rest. The debtor block
- * is a snapshot taken when the invoice was created, so a PDF regenerated
- * years later still shows the address that was actually billed.
+ * is a snapshot taken when the invoice was created, so editing a client never
+ * changes an invoice that was already generated.
  */
 export const INVOICE_ENCRYPTED_PATHS = [
   'debtor.name',

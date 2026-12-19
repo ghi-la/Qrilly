@@ -2,7 +2,6 @@
 
 import { Button, IconButton, MenuItem, Stack, TextField, Tooltip } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import Link from 'next/link';
@@ -10,74 +9,47 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import InvoiceCard, { type InvoiceCardData } from '@/components/InvoiceCard';
-import TrashedInvoiceCard from '@/components/TrashedInvoiceCard';
-import { TRASH_DAYS } from '@/lib/trash';
 import { fetcher } from '@/lib/client';
+import { INVOICE_TTL_DAYS } from '@/lib/expiry';
 import { EmptyState, Loading, PageHeader } from '@/components/ui';
 
-const STATUSES = ['all', 'draft', 'sent', 'paid', 'canceled'];
-
-type SortField = 'date' | 'client' | 'preset' | 'amount' | 'status' | 'number';
-
-// Business order, not alphabetical - a draft becoming paid moves forward.
-const STATUS_RANK: Record<string, number> = { draft: 0, sent: 1, paid: 2, canceled: 3 };
+type SortField = 'created' | 'client' | 'company' | 'amount' | 'number';
 
 function compare(a: InvoiceCardData, b: InvoiceCardData, field: SortField): number {
   switch (field) {
     case 'client':
       return (a.debtor?.name ?? '').localeCompare(b.debtor?.name ?? '');
-    case 'preset':
+    case 'company':
       return (a.creditor?.name ?? '').localeCompare(b.creditor?.name ?? '');
     case 'amount':
       return (a.totals?.total ?? 0) - (b.totals?.total ?? 0);
-    case 'status':
-      return (STATUS_RANK[a.status] ?? 0) - (STATUS_RANK[b.status] ?? 0);
     case 'number':
       return a.number.localeCompare(b.number, undefined, { numeric: true });
-    case 'date':
+    case 'created':
     default:
-      return new Date(a.issueDate).getTime() - new Date(b.issueDate).getTime();
+      // Every invoice lives equally long, so expiry order is creation order.
+      return new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime();
   }
 }
 
 export default function InvoicesPage() {
   const { t } = useTranslation();
-  const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
-  const [sortField, setSortField] = useState<SortField>('date');
+  const [sortField, setSortField] = useState<SortField>('created');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const SORT_FIELDS: { value: SortField; label: string }[] = [
-    { value: 'date', label: t('invoices.sortFields.date') },
+    { value: 'created', label: t('invoices.sortFields.created') },
     { value: 'client', label: t('invoices.sortFields.client') },
-    { value: 'preset', label: t('invoices.sortFields.preset') },
+    { value: 'company', label: t('invoices.sortFields.company') },
     { value: 'amount', label: t('invoices.sortFields.amount') },
-    { value: 'status', label: t('invoices.sortFields.status') },
     { value: 'number', label: t('invoices.sortFields.number') },
   ];
 
-  const STATUS_LABEL: Record<string, string> = {
-    draft: t('invoices.statusLabel.draft'),
-    sent: t('invoices.statusLabel.sent'),
-    paid: t('invoices.statusLabel.paid'),
-    canceled: t('invoices.statusLabel.canceled'),
-    trash: t('invoices.trash'),
-  };
-
-  const [showTrash, setShowTrash] = useState(false);
-  const params = new URLSearchParams({ status: showTrash ? 'trash' : status });
-  if (search) params.set('q', search);
-  const { data, isLoading, mutate: mutateList } = useSWR<InvoiceCardData[]>(`/api/invoices?${params}`, fetcher);
-  const { data: trashInfo, mutate: mutateTrash } = useSWR<{ count: number }>(
-    '/api/invoices?status=trash&countOnly=1',
+  const { data, isLoading, mutate } = useSWR<InvoiceCardData[]>(
+    search ? `/api/invoices?${new URLSearchParams({ q: search })}` : '/api/invoices',
     fetcher,
   );
-  const trashCount = trashInfo?.count ?? 0;
-  const mutate = async () => {
-    await Promise.all([mutateList(), mutateTrash()]);
-    // Emptying the trash while looking at it leaves nothing to show there.
-    if (showTrash && trashCount <= 1) setShowTrash(false);
-  };
 
   const sorted = useMemo(() => {
     const rows = [...(data ?? [])].sort((a, b) => compare(a, b, sortField));
@@ -89,7 +61,7 @@ export default function InvoicesPage() {
     <>
       <PageHeader
         title={t('invoices.title')}
-        subtitle={t('invoices.subtitle')}
+        subtitle={t('invoices.subtitle', { days: INVOICE_TTL_DAYS })}
         action={
           <Button component={Link} href="/invoices/new" variant="contained" startIcon={<AddIcon />}>
             {t('invoices.newInvoice')}
@@ -105,20 +77,6 @@ export default function InvoicesPage() {
           onChange={(e) => setSearch(e.target.value)}
           fullWidth
         />
-        <TextField
-          select
-          label={t('invoices.status')}
-          value={status}
-          disabled={showTrash}
-          onChange={(e) => setStatus(e.target.value)}
-          sx={{ minWidth: { sm: 180 } }}
-        >
-          {STATUSES.map((option) => (
-            <MenuItem key={option} value={option}>
-              {option === 'all' ? t('invoices.allStatuses') : STATUS_LABEL[option] ?? option}
-            </MenuItem>
-          ))}
-        </TextField>
         <Stack direction="row" spacing={1} sx={{ minWidth: { sm: 220 } }}>
           <TextField
             select
@@ -143,17 +101,6 @@ export default function InvoicesPage() {
             </IconButton>
           </Tooltip>
         </Stack>
-        {(trashCount > 0 || showTrash) && (
-          <Button
-            variant={showTrash ? 'contained' : 'outlined'}
-            color={showTrash ? 'primary' : 'inherit'}
-            startIcon={<DeleteOutlineIcon />}
-            onClick={() => setShowTrash((v) => !v)}
-            sx={{ flexShrink: 0, whiteSpace: 'nowrap', alignSelf: { sm: 'center' } }}
-          >
-            {showTrash ? t('invoices.backToInvoices') : t('invoices.inTrash', { count: trashCount })}
-          </Button>
-        )}
       </Stack>
 
       {isLoading ? (
@@ -162,26 +109,20 @@ export default function InvoicesPage() {
         <EmptyState
           title={t('invoices.nothingHereTitle')}
           description={
-            showTrash
-              ? t('invoices.trashEmptyDescription', { days: TRASH_DAYS })
-              : t('invoices.nothingHereDescription')
+            search
+              ? t('invoices.noMatchDescription')
+              : t('invoices.nothingHereDescription', { days: INVOICE_TTL_DAYS })
           }
           action={
-            showTrash ? undefined : (
-              <Button component={Link} href="/invoices/new" variant="contained">
-                {t('invoices.newInvoice')}
-              </Button>
-            )
+            <Button component={Link} href="/invoices/new" variant="contained">
+              {t('invoices.newInvoice')}
+            </Button>
           }
         />
       ) : (
         <Stack spacing={1}>
           {sorted.map((invoice) => (
-            showTrash ? (
-              <TrashedInvoiceCard key={invoice._id} invoice={invoice} onChanged={() => mutate()} />
-            ) : (
-              <InvoiceCard key={invoice._id} invoice={invoice} onChanged={() => mutate()} />
-            )
+            <InvoiceCard key={invoice._id} invoice={invoice} onChanged={() => mutate()} />
           ))}
         </Stack>
       )}

@@ -1,5 +1,5 @@
 // DESTRUCTIVE. Deletes every user not listed in KEEP_EMAILS, and ALL content
-// (presets, clients, invoices, work entries, logos) of every user - including
+// (company presets, clients, invoices, work entries, logos) of every user - including
 // the kept ones. Only the kept user documents themselves survive.
 //
 //   npm run wipe             dry run: only prints what would be deleted
@@ -10,7 +10,7 @@ import mongoose from 'mongoose';
 const KEEP_EMAILS = ['matteo.ghilardini@gmail.com'];
 
 // Collections holding user content; all of them are emptied.
-const CONTENT_COLLECTIONS = ['presets', 'clients', 'invoices', 'workentries', 'fileassets'];
+const CONTENT_COLLECTIONS = ['companypresets', 'clients', 'invoices', 'workentries', 'fileassets'];
 
 const uri = process.env.MONGODB_URI;
 if (!uri) throw new Error('MONGODB_URI is not set (run through the npm script so .env.local is loaded).');

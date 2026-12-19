@@ -19,8 +19,6 @@ import {
 } from '@mui/material';
 import DownloadIcon from '@mui/icons-material/Download';
 import Grid from '@mui/material/Grid2';
-import TuneIcon from '@mui/icons-material/Tune';
-import Link from 'next/link';
 import { signOut } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +26,7 @@ import useSWR from 'swr';
 import { fetcher, send } from '@/lib/client';
 import { isSupportedLanguage, switchLanguage } from '@/lib/i18n';
 import { QR_LANGUAGES, type QrLanguage } from '@/lib/qrbill';
+import CompanyPresets from '@/components/CompanyPresets';
 import LegalLinks from '@/components/LegalLinks';
 import { ErrorNote, Loading, PageHeader } from '@/components/ui';
 
@@ -154,19 +153,7 @@ export default function SettingsPage() {
         </Card>
       )}
 
-      <Card sx={{ mt: 3 }}>
-        <CardContent>
-          <Typography variant="h6" gutterBottom>
-            {t('settings.presetsHeading')}
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {t('settings.presetsDescription')}
-          </Typography>
-          <Button component={Link} href="/settings/presets" variant="outlined" startIcon={<TuneIcon />}>
-            {t('settings.managePresets')}
-          </Button>
-        </CardContent>
-      </Card>
+      <CompanyPresets />
 
       <Card sx={{ mt: 3 }}>
         <CardContent>

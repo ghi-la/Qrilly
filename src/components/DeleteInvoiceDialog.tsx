@@ -1,8 +1,8 @@
 'use client';
 
 import {
+  Alert,
   Button,
-  Checkbox,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -11,78 +11,65 @@ import {
   DialogTitle,
   FormControl,
   FormControlLabel,
-  FormHelperText,
   FormLabel,
   Radio,
   RadioGroup,
 } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TRASH_DAYS } from '@/lib/trash';
-
-export interface DeleteChoices {
-  notifyClient: boolean;
-  hours: 'delete' | 'unbill';
-}
+import { send } from '@/lib/client';
 
 export default function DeleteInvoiceDialog({
   open,
   invoice,
-  busy,
   onClose,
-  onConfirm,
+  onDeleted,
 }: {
   open: boolean;
-  invoice: { status: string; debtor?: { email?: string }; entryCount?: number };
-  busy: boolean;
+  invoice: { _id: string; entryCount?: number };
   onClose: () => void;
-  onConfirm: (choices: DeleteChoices) => void;
+  onDeleted: () => void | Promise<unknown>;
 }) {
   const { t } = useTranslation();
-  const [notifyClient, setNotifyClient] = useState(false);
-  const [hours, setHours] = useState<'delete' | 'unbill'>('delete');
+  const [hours, setHours] = useState<'delete' | 'unbill'>('unbill');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
-      setNotifyClient(false);
-      setHours('delete');
+      setHours('unbill');
+      setError(null);
     }
   }, [open]);
 
-  const email = invoice.debtor?.email;
-  // Only an invoice the client has been sent is something they need to hear about.
-  const canNotify = invoice.status === 'sent';
+  const remove = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await send(`/api/invoices/${invoice._id}`, 'DELETE', { hours });
+      onClose();
+      await onDeleted();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('auth.somethingWentWrong'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('invoices.deleteTitle')}</DialogTitle>
       <DialogContent>
-        <DialogContentText sx={{ mb: 2 }}>{t('invoices.deleteMessage', { days: TRASH_DAYS })}</DialogContentText>
+        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        <DialogContentText sx={{ mb: 2 }}>{t('invoices.deleteMessage')}</DialogContentText>
 
         {(invoice.entryCount ?? 0) > 0 && (
-          <FormControl sx={{ mb: 1 }}>
+          <FormControl>
             <FormLabel>{t('invoices.hoursHeading')}</FormLabel>
             <RadioGroup value={hours} onChange={(e) => setHours(e.target.value as 'delete' | 'unbill')}>
-              <FormControlLabel value="delete" control={<Radio size="small" />} label={t('invoices.hoursDelete')} />
               <FormControlLabel value="unbill" control={<Radio size="small" />} label={t('invoices.hoursUnbill')} />
+              <FormControlLabel value="delete" control={<Radio size="small" />} label={t('invoices.hoursDelete')} />
             </RadioGroup>
-          </FormControl>
-        )}
-
-        {canNotify && (
-          <FormControl>
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={notifyClient}
-                  disabled={!email}
-                  onChange={(e) => setNotifyClient(e.target.checked)}
-                />
-              }
-              label={t('invoices.notifyClient')}
-            />
-            {!email && <FormHelperText>{t('invoices.notifyNoEmail')}</FormHelperText>}
           </FormControl>
         )}
       </DialogContent>
@@ -95,9 +82,9 @@ export default function DeleteInvoiceDialog({
           variant="contained"
           disabled={busy}
           startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
-          onClick={() => onConfirm({ notifyClient: canNotify && Boolean(email) && notifyClient, hours })}
+          onClick={remove}
         >
-          {t('invoices.moveToTrash')}
+          {t('common.delete')}
         </Button>
       </DialogActions>
     </Dialog>

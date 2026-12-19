@@ -6,10 +6,9 @@ import { computeTotals, type InvoiceGroup } from './totals';
 import { labelsFor } from './pdfLabels';
 
 /**
- * Renders an invoice to a PDF on demand. Nothing here is persisted: the
- * database holds the invoice as structured data and this module is the only
- * thing that turns it into a document, so a download years from now is
- * regenerated from the same record rather than served from a stale blob.
+ * Renders an invoice to a PDF on demand. The file itself is never persisted:
+ * the database holds the invoice as structured data until it expires, and
+ * this module is the only thing that turns it into a document.
  *
  * The QR slip itself is drawn by `swissqrbill`, which also validates the
  * payment data against the standard and throws if it doesn't comply.

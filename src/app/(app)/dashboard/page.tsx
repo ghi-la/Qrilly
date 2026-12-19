@@ -8,25 +8,18 @@ import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import InvoiceCard, { type InvoiceCardData } from '@/components/InvoiceCard';
-import { fetcher, formatMoney } from '@/lib/client';
+import { fetcher } from '@/lib/client';
+import { INVOICE_TTL_DAYS } from '@/lib/expiry';
 import { isSwissIban } from '@/lib/qrbill';
 import { EmptyState, Loading, PageHeader } from '@/components/ui';
-
-interface StatusRow {
-  status: string;
-  currency: 'CHF' | 'EUR';
-  count: number;
-  total: number;
-}
 
 export default function DashboardPage() {
   const { t } = useTranslation();
   const { data: stats, mutate: mutateStats } = useSWR<{
-    byStatus: StatusRow[];
-    overdue: StatusRow[];
+    invoiceCount: number;
     unbilledEntries: { count: number; clientCount: number };
   }>('/api/stats', fetcher);
-  const { data: presets } = useSWR<{ _id: string; iban: string; isDefault: boolean }[]>('/api/presets', fetcher);
+  const { data: presets } = useSWR<{ _id: string; iban: string; isDefault: boolean }[]>('/api/company-presets', fetcher);
   const needsIban = presets !== undefined && presets.length > 0 && !presets.some((p) => isSwissIban(p.iban));
   const {
     data: invoices,
@@ -39,24 +32,21 @@ export default function DashboardPage() {
     void mutateStats();
   };
 
-  const sumOf = (status: string) =>
-    (stats?.byStatus ?? [])
-      .filter((row) => row.status === status)
-      .reduce((total, row) => total + row.total, 0);
-
-  const countOf = (status: string) =>
-    (stats?.byStatus ?? [])
-      .filter((row) => row.status === status)
-      .reduce((total, row) => total + row.count, 0);
-
-  const overdueTotal = (stats?.overdue ?? []).reduce((total, row) => total + row.total, 0);
-  const overdueCount = (stats?.overdue ?? []).reduce((total, row) => total + row.count, 0);
-
   const cards = [
-    { label: t('dashboard.outstanding'), value: sumOf('sent'), caption: t('dashboard.sentCaption', { count: countOf('sent') }) },
-    { label: t('dashboard.overdue'), value: overdueTotal, caption: t('dashboard.pastDueCaption', { count: overdueCount }) },
-    { label: t('dashboard.paid'), value: sumOf('paid'), caption: t('dashboard.settledCaption', { count: countOf('paid') }) },
-    { label: t('dashboard.drafts'), value: sumOf('draft'), caption: t('dashboard.inProgressCaption', { count: countOf('draft') }) },
+    {
+      href: '/invoices',
+      label: t('dashboard.availableInvoices'),
+      value: stats?.invoiceCount ?? 0,
+      caption: t('dashboard.availableCaption', { days: INVOICE_TTL_DAYS }),
+    },
+    {
+      href: '/entries',
+      label: t('dashboard.unbilledWork'),
+      value: stats?.unbilledEntries.count ?? 0,
+      caption: stats?.unbilledEntries.clientCount
+        ? t('dashboard.clientsWaiting', { count: stats.unbilledEntries.clientCount })
+        : t('dashboard.entriesLogged'),
+    },
   ];
 
   return (
@@ -85,7 +75,7 @@ export default function DashboardPage() {
         <Alert
           severity="warning"
           sx={{ mb: 3 }}
-          action={<Button component={Link} href="/settings/presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
+          action={<Button component={Link} href="/settings#company-presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
         >
           {t('invoiceEditor.ibanMissingTitle')}
         </Alert>
@@ -93,14 +83,18 @@ export default function DashboardPage() {
 
       <Grid container spacing={2} sx={{ mb: 4 }}>
         {cards.map((card) => (
-          <Grid size={{ xs: 6, md: 3 }} key={card.label}>
-            <Card sx={{ height: '100%' }}>
+          <Grid size={{ xs: 12, sm: 6 }} key={card.href}>
+            <Card
+              component={Link}
+              href={card.href}
+              sx={{ display: 'block', height: '100%', textDecoration: 'none' }}
+            >
               <CardContent>
                 <Typography variant="overline" color="text.secondary">
                   {card.label}
                 </Typography>
                 <Typography variant="h5" sx={{ mt: 0.5 }}>
-                  {formatMoney(card.value)}
+                  {card.value}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
                   {card.caption}
@@ -109,27 +103,6 @@ export default function DashboardPage() {
             </Card>
           </Grid>
         ))}
-        <Grid size={12}>
-          <Card
-            component={Link}
-            href="/entries"
-            sx={{ display: 'block', height: '100%', textDecoration: 'none' }}
-          >
-            <CardContent>
-              <Typography variant="overline" color="text.secondary">
-                {t('dashboard.unbilledWork')}
-              </Typography>
-              <Typography variant="h5" sx={{ mt: 0.5 }}>
-                {stats?.unbilledEntries.count ?? 0}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {stats?.unbilledEntries.clientCount
-                  ? t('dashboard.clientsWaiting', { count: stats.unbilledEntries.clientCount })
-                  : t('dashboard.entriesLogged')}
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
       </Grid>
 
       <Typography variant="h6" gutterBottom>
@@ -141,7 +114,7 @@ export default function DashboardPage() {
       ) : (invoices ?? []).length === 0 ? (
         <EmptyState
           title={t('dashboard.noInvoicesYet')}
-          description={t('dashboard.noInvoicesDescription')}
+          description={t('dashboard.noInvoicesDescription', { days: INVOICE_TTL_DAYS })}
           action={
             <Button component={Link} href="/invoices/new" variant="contained">
               {t('dashboard.newInvoice')}

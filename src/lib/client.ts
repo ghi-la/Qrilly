@@ -12,7 +12,7 @@ export const fetcher = async (url: string) => {
   handleExpiredSession(res);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? 'Request failed.');
+    throw Object.assign(new Error(body.error ?? 'Request failed.'), { status: res.status });
   }
   return res.json();
 };

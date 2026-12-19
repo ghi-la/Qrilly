@@ -32,8 +32,8 @@ export const presetLineGroupSchema = z.object({
   vatRate: z.number().min(0).max(100).default(0),
 });
 
-export const presetSchema = z.object({
-  name: trimmed(80).min(1, 'Give the preset a name.'),
+export const companyPresetSchema = z.object({
+  name: trimmed(80).min(1, 'Give the company preset a name.'),
   isDefault: z.boolean().default(false),
   // Unlike a client's, the creditor's address is mandatory on the QR slip.
   creditor: partySchema.refine((party) => hasZipAndCity(party.address), {
@@ -55,8 +55,6 @@ export const presetSchema = z.object({
   vatIncluded: z.boolean().default(false),
   roundTo5Cents: z.boolean().default(false),
   footerNote: trimmed(500).default(''),
-  emailSubject: trimmed(200).default(''),
-  emailBody: trimmed(4000).default(''),
   lineGroups: z.array(presetLineGroupSchema).max(30).default([]),
 });
 
@@ -83,10 +81,9 @@ export const groupSchema = z.object({
 });
 
 export const invoiceSchema = z.object({
-  presetId: z.string().min(1, 'Pick a preset.'),
+  presetId: z.string().min(1, 'Pick a company preset.'),
   clientId: z.string().nullable().default(null),
   number: trimmed(30).optional(),
-  status: z.enum(['draft', 'sent', 'paid', 'canceled']).optional(),
   issueDate: z.coerce.date(),
   dueDate: z.coerce.date(),
   debtor: partySchema,
@@ -106,7 +103,7 @@ export const invoiceSchema = z.object({
 });
 
 export const workEntrySchema = z.object({
-  presetId: z.string().min(1, 'Pick a preset.'),
+  presetId: z.string().min(1, 'Pick a company preset.'),
   clientId: z.string().min(1, 'Pick a client.'),
   groupName: trimmed(60).min(1, 'Pick a group.'),
   quantity: z.number().finite().gt(0, 'Enter a quantity greater than zero.').max(1_000_000),
@@ -116,17 +113,6 @@ export const workEntrySchema = z.object({
 
 export const settingsSchema = z.object({
   language: z.enum(['DE', 'FR', 'IT', 'EN']),
-});
-
-export const statusSchema = z.object({
-  status: z.enum(['draft', 'sent', 'paid', 'canceled']),
-});
-
-export const sendSchema = z.object({
-  to: z.string().trim().email('Enter a valid recipient address.'),
-  subject: trimmed(200).min(1),
-  body: trimmed(8000).min(1),
-  markAsSent: z.boolean().default(true),
 });
 
 /** Turns a ZodError into the single message the UI shows. */

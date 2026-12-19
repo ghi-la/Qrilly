@@ -1,13 +1,13 @@
 # Qrilly
 
-Swiss QR-bill invoicing on Next.js. Sign in, save a sender preset (logo, address,
-IBAN, numbering, VAT defaults), and issue invoices whose line items are grouped
+Swiss QR-bill generator on Next.js. Sign in, fill in your company preset (logo,
+address, IBAN, numbering, VAT defaults), and generate invoices whose line items are grouped
 the way the work is actually billed — consulting in hours in one group, travel
 per kilometre in the next, each with its own subtotal.
 
-Invoices are stored as **data**, never as a PDF or a blob. The document is
-rebuilt from the record on every download, so a re-download in three years is
-regenerated from the same fields rather than served from a stale file.
+Qrilly only generates invoices; it neither archives nor sends them. An invoice
+can be downloaded (and corrected) for **7 days** after it is created, then it
+is deleted together with the hours it billed. Sending the PDF is up to the user.
 
 ---
 
@@ -45,14 +45,15 @@ openssl rand -base64 32   # -> ENCRYPTION_MASTER_KEY
 it without re-wrapping each user's DEK first**, or their encrypted invoices
 become permanently unreadable.
 
-### 4. Email (optional)
+### 4. Account email (optional)
+
+Used only for the sign-up confirmation and password reset links.
 
 Sign up at [resend.com](https://resend.com) (free tier: 100 emails/day, no card),
 add and verify your sending domain, then set `RESEND_API_KEY` and `EMAIL_FROM`.
 
 Without a key: registration still works and the confirmation link is logged to
-the server console, which is fine locally. Invoice emailing returns a clear
-"not configured" error rather than failing silently.
+the server console, which is fine locally.
 
 ### 5. Run
 
@@ -61,8 +62,8 @@ npm run dev
 ```
 
 Register, click the link in your inbox (or copy it from the console), sign in.
-A starter preset is created for you — open **Presets** and put your real IBAN in
-before issuing anything.
+Your company preset is created for you — open **Settings** and put your real IBAN
+and address in before generating anything.
 
 ---
 
@@ -114,7 +115,7 @@ Modelled on [Ledgerly](https://github.com/ghi-la/Ledgerly):
   data-encryption key stored on the account. Debtor names, addresses and emails,
   line-item descriptions, group titles, slip messages and notes are ciphertext
   at rest (`"<iv>.<ciphertext>"`, marked by `encVersion: 1`). Amounts stay in
-  plaintext so the dashboard aggregates without decrypting everything.
+  plaintext so lists and totals work without decrypting everything.
 - **Passwords** are bcrypt-hashed. A missing account still runs a dummy compare,
   so wrong-password and no-such-user take the same time.
 - **Email confirmation** is required before first sign-in. Only the SHA-256 hash
@@ -122,8 +123,8 @@ Modelled on [Ledgerly](https://github.com/ghi-la/Ledgerly):
 - **Sessions** are JWTs with a sliding expiry: 7 days with "keep me signed in",
   30 minutes of inactivity without. The Edge middleware uses a database-free
   config; the Credentials provider lives in the Node runtime.
-- **Rate limiting** on sign-in (per IP *and* per address), registration, resend
-  and invoice sending. In-memory, so it throttles per serverless instance — the
+- **Rate limiting** on sign-in (per IP *and* per address), registration and
+  confirmation resends. In-memory, so it throttles per serverless instance — the
   call sites are shaped to swap in Redis without changes.
 - **Ownership** is part of every query (`{ _id, userId }`), never a check after
   the fact. An id alone never grants access to a record, a logo or a PDF.
@@ -141,7 +142,7 @@ Modelled on [Ledgerly](https://github.com/ghi-la/Ledgerly):
 src/
   app/
     (auth)/          login, register, verify-email
-    (app)/           dashboard, invoices, clients, presets   (auth-gated layout)
+    (app)/           dashboard, entries, invoices, clients, settings   (auth-gated layout)
     api/             REST endpoints; invoices/[id]/pdf renders on demand
   components/        AppShell, InvoiceEditor, dialogs, shared UI
   lib/
@@ -161,13 +162,18 @@ the sticky footer while you type is the number that gets printed.
 
 ## Notes and limits
 
+- The 7-day limit lives in `src/lib/expiry.ts`. Every read filters on
+  `expiresAt`, so an invoice disappears on time; a MongoDB TTL index deletes the
+  record itself, normally within a minute or so. Billed hours carry the same
+  date. Saving a correction does not extend it.
+- Each user starts with one company preset and can have up to three
+  (`src/lib/companyPresets.ts`). The last one cannot be deleted.
 - Logos are stored base64 in Mongo (capped at 600 KB) rather than pulling an
   object store into a deployment that otherwise needs only a database. Files are
   immutable: uploading a replacement creates a new document, which is what lets
-  an old invoice keep rendering with the logo it was issued with.
+  an invoice keep rendering with the logo it was generated with until it expires.
 - Invoice search decrypts before filtering, so it is a scan rather than a Mongo
-  text query. Fine for thousands of invoices per user; add a blind index if that
-  stops being true.
+  text query. Only the last 7 days are ever there, so this stays small.
 - Currency is CHF or EUR — the QR-bill standard allows nothing else.
 - Fonts are a system stack, so the build has no network dependency and the CSP
   stays locked to `'self'`.

@@ -125,7 +125,7 @@ function groupByInvoice(entries: Entry[]) {
 export default function EntriesPage() {
   const { t, i18n } = useTranslation();
   const router = useRouter();
-  const { data: presets } = useSWR<PresetOption[]>('/api/presets', fetcher);
+  const { data: presets } = useSWR<PresetOption[]>('/api/company-presets', fetcher);
   const { data: clients } = useSWR<ClientOption[]>('/api/clients', fetcher);
   const { data: invoices } = useSWR<InvoiceOption[]>('/api/invoices', fetcher);
   const { data: entries, isLoading, mutate } = useSWR<Entry[]>('/api/entries', fetcher);
@@ -287,7 +287,7 @@ export default function EntriesPage() {
           {!presets || presets.length === 0 ? (
             <Alert
               severity="info"
-              action={<Button component={Link} href="/settings/presets">{t('entries.needsPresetAction')}</Button>}
+              action={<Button component={Link} href="/settings#company-presets">{t('entries.needsPresetAction')}</Button>}
             >
               {t('entries.needsPresetTitle')}
             </Alert>
@@ -334,7 +334,7 @@ export default function EntriesPage() {
               {groupOptions.length === 0 ? (
                 <Alert
                   severity="warning"
-                  action={<Button component={Link} href="/settings/presets">{t('entries.needsLineGroupsAction')}</Button>}
+                  action={<Button component={Link} href="/settings#company-presets">{t('entries.needsLineGroupsAction')}</Button>}
                 >
                   {t('entries.needsLineGroupsTitle')}
                 </Alert>

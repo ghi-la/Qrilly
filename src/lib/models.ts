@@ -18,15 +18,13 @@ export interface Party {
   address: Address;
 }
 
-/** A standard line-item group template a business bills under (see PresetDoc.lineGroups). */
+/** A standard line-item group template a business bills under (see CompanyPresetDoc.lineGroups). */
 export interface PresetLineGroup {
   name: string;
   unit: string;
   unitPrice: number;
   vatRate: number;
 }
-
-export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'canceled';
 
 export interface UserDoc {
   name?: string;
@@ -57,7 +55,7 @@ export interface FileAssetDoc {
   data: string;
 }
 
-export interface PresetDoc {
+export interface CompanyPresetDoc {
   userId: mongoose.Types.ObjectId;
   name: string;
   isDefault: boolean;
@@ -77,8 +75,6 @@ export interface PresetDoc {
   vatIncluded: boolean;
   roundTo5Cents: boolean;
   footerNote: string;
-  emailSubject: string;
-  emailBody: string;
   /** Standard groups every invoice from this preset starts with; see PresetLineGroup. */
   lineGroups: PresetLineGroup[];
 }
@@ -97,7 +93,6 @@ export interface InvoiceDoc {
   presetId: mongoose.Types.ObjectId;
   clientId?: mongoose.Types.ObjectId | null;
   number: string;
-  status: InvoiceStatus;
   issueDate: Date;
   dueDate: Date;
   creditor: Party;
@@ -117,13 +112,8 @@ export interface InvoiceDoc {
   message: string;
   notes: string;
   totals: { net: number; vatTotal: number; total: number };
-  sentAt?: Date;
-  sentTo: string[];
-  paidAt?: Date;
-  /** Set while the invoice sits in the trash; it is purged for good after TRASH_DAYS. */
-  deletedAt?: Date | null;
-  /** Hours handed back to "unbilled" when the invoice was trashed, so a restore can re-bill them. */
-  releasedEntryIds?: mongoose.Types.ObjectId[];
+  /** The moment the invoice is gone: never served after it, then removed by a TTL index. */
+  expiresAt: Date;
   encVersion: number;
 }
 
@@ -147,6 +137,8 @@ export interface WorkEntryDoc {
   entryDate: Date;
   billed: boolean;
   invoiceId?: mongoose.Types.ObjectId | null;
+  /** Set only while billed, to the invoice's own expiry, so both disappear together. */
+  expiresAt?: Date | null;
   encVersion: number;
 }
 
@@ -229,7 +221,7 @@ const UserSchema = new Schema<UserDoc>(
 );
 
 /**
- * Logos live in their own collection rather than on the preset, so an invoice
+ * Logos live in their own collection rather than on the company preset, so an invoice
  * can pin the exact logo it was issued with. Files are immutable: replacing a
  * logo creates a new document and leaves old invoices pointing at the old one.
  */
@@ -244,8 +236,8 @@ const FileAssetSchema = new Schema<FileAssetDoc>(
   { timestamps: true },
 );
 
-/** A reusable sender profile: who is billing, from which account, with what defaults. */
-const PresetSchema = new Schema<PresetDoc>(
+/** A company the user bills as: who is billing, from which account, with what defaults. */
+const CompanyPresetSchema = new Schema<CompanyPresetDoc>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     name: { type: String, required: true },
@@ -269,13 +261,6 @@ const PresetSchema = new Schema<PresetDoc>(
     vatIncluded: { type: Boolean, default: false },
     roundTo5Cents: { type: Boolean, default: false },
     footerNote: { type: String, default: '' },
-
-    emailSubject: { type: String, default: 'Invoice {{number}} from {{creditor}}' },
-    emailBody: {
-      type: String,
-      default:
-        'Dear {{client}},\n\nPlease find invoice {{number}} attached, for {{total}}, due on {{dueDate}}.\n\nKind regards,\n{{creditor}}',
-    },
     lineGroups: { type: [PresetLineGroupSchema], default: [] },
   },
   { timestamps: true },
@@ -294,23 +279,21 @@ const ClientSchema = new Schema<ClientDoc>(
 );
 
 /**
- * Everything needed to re-render the PDF, and nothing that is the PDF itself:
- * parties, lines, reference and layout choices are all stored as data and the
- * document is rebuilt on every download.
+ * Everything needed to render the PDF, kept only until `expiresAt`. This is
+ * not an archive: the user downloads the document and the record goes away.
  */
 const InvoiceSchema = new Schema<InvoiceDoc>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    presetId: { type: Schema.Types.ObjectId, ref: 'Preset', required: true },
+    presetId: { type: Schema.Types.ObjectId, ref: 'CompanyPreset', required: true },
     clientId: { type: Schema.Types.ObjectId, ref: 'Client', default: null },
 
     number: { type: String, required: true },
-    status: { type: String, enum: ['draft', 'sent', 'paid', 'canceled'], default: 'draft' },
     issueDate: { type: Date, required: true },
     dueDate: { type: Date, required: true },
 
-    // Snapshots, not references: a preset edited next year must not silently
-    // rewrite the address a past invoice was issued under.
+    // Snapshots, not references: editing a company preset must not silently
+    // change an invoice that was already generated from it.
     creditor: { type: PartySchema, default: () => ({}) },
     debtor: { type: PartySchema, default: () => ({}) },
     iban: { type: String, required: true },
@@ -330,33 +313,32 @@ const InvoiceSchema = new Schema<InvoiceDoc>(
     message: { type: String, default: '' },
     notes: { type: String, default: '' },
 
-    // Denormalised for list views and the dashboard; recomputed on every save
-    // from the line items, which remain the source of truth.
+    // Denormalised for list views; recomputed on every save from the line
+    // items, which remain the source of truth.
     totals: {
       net: { type: Number, default: 0 },
       vatTotal: { type: Number, default: 0 },
       total: { type: Number, default: 0 },
     },
 
-    sentAt: Date,
-    sentTo: { type: [String], default: [] },
-    paidAt: Date,
-    deletedAt: { type: Date, default: null },
-    releasedEntryIds: { type: [Schema.Types.ObjectId], default: [] },
+    expiresAt: { type: Date, required: true },
 
     encVersion: { type: Number, default: 0 },
   },
   { timestamps: true },
 );
 
-InvoiceSchema.index({ userId: 1, number: 1 }, { unique: true });
+// Per company: two companies can each have their own 2026-0001.
+InvoiceSchema.index({ userId: 1, presetId: 1, number: 1 }, { unique: true });
 InvoiceSchema.index({ userId: 1, issueDate: -1 });
-InvoiceSchema.index({ userId: 1, deletedAt: 1 });
+// MongoDB removes the document once `expiresAt` has passed. Its sweep runs
+// about once a minute, so reads also filter on the date (see liveInvoices).
+InvoiceSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 const WorkEntrySchema = new Schema<WorkEntryDoc>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    presetId: { type: Schema.Types.ObjectId, ref: 'Preset', required: true },
+    presetId: { type: Schema.Types.ObjectId, ref: 'CompanyPreset', required: true },
     clientId: { type: Schema.Types.ObjectId, ref: 'Client', required: true },
 
     groupName: { type: String, required: true },
@@ -369,6 +351,7 @@ const WorkEntrySchema = new Schema<WorkEntryDoc>(
 
     billed: { type: Boolean, default: false },
     invoiceId: { type: Schema.Types.ObjectId, ref: 'Invoice', default: null },
+    expiresAt: { type: Date, default: null },
 
     encVersion: { type: Number, default: 0 },
   },
@@ -376,14 +359,17 @@ const WorkEntrySchema = new Schema<WorkEntryDoc>(
 );
 
 WorkEntrySchema.index({ userId: 1, presetId: 1, clientId: 1, billed: 1 });
+// Unbilled hours have no date here, and a TTL index ignores those.
+WorkEntrySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 // `models.X ??` keeps hot reload from redefining a model that already exists.
 export const User = (models.User as mongoose.Model<UserDoc>) ?? model<UserDoc>('User', UserSchema);
 export const FileAsset =
   (models.FileAsset as mongoose.Model<FileAssetDoc>) ??
   model<FileAssetDoc>('FileAsset', FileAssetSchema);
-export const Preset =
-  (models.Preset as mongoose.Model<PresetDoc>) ?? model<PresetDoc>('Preset', PresetSchema);
+export const CompanyPreset =
+  (models.CompanyPreset as mongoose.Model<CompanyPresetDoc>) ??
+  model<CompanyPresetDoc>('CompanyPreset', CompanyPresetSchema);
 export const Client =
   (models.Client as mongoose.Model<ClientDoc>) ?? model<ClientDoc>('Client', ClientSchema);
 export const Invoice =

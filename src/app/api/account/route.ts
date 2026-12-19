@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { Client, FileAsset, Invoice, Preset, User, WorkEntry } from '@/lib/models';
+import { Client, CompanyPreset, FileAsset, Invoice, User, WorkEntry } from '@/lib/models';
 import { HttpError, ok, requireUser, route } from '@/lib/api';
 import { rateLimit } from '@/lib/rateLimit';
 
@@ -25,7 +25,7 @@ export const DELETE = route(async (req: Request) => {
     WorkEntry.deleteMany({ userId }),
     Invoice.deleteMany({ userId }),
     Client.deleteMany({ userId }),
-    Preset.deleteMany({ userId }),
+    CompanyPreset.deleteMany({ userId }),
     FileAsset.deleteMany({ userId }),
   ]);
   await User.deleteOne({ _id: userId });

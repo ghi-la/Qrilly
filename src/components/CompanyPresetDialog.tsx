@@ -28,7 +28,6 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { digitsOnly, fetcher, houseNumberChars, ibanChars, send, withoutDigits } from '@/lib/client';
-import { isSupportedLanguage, type SupportedLanguage } from '@/lib/i18n';
 import { DecimalField } from './ui';
 import {
   CURRENCIES,
@@ -42,14 +41,14 @@ import {
 } from '@/lib/qrbill';
 import { UNIT_SUGGESTIONS, VAT_RATES } from '@/lib/totals';
 
-export interface PresetLineGroup {
+interface PresetLineGroup {
   name: string;
   unit: string;
   unitPrice: number;
   vatRate: number;
 }
 
-export interface PresetRecord {
+export interface CompanyPresetRecord {
   _id?: string;
   name: string;
   isDefault: boolean;
@@ -79,12 +78,10 @@ export interface PresetRecord {
   vatIncluded: boolean;
   roundTo5Cents: boolean;
   footerNote: string;
-  emailSubject: string;
-  emailBody: string;
   lineGroups: PresetLineGroup[];
 }
 
-export const blankPreset = (): PresetRecord => ({
+const blankCompanyPreset = (): CompanyPresetRecord => ({
   name: '',
   isDefault: false,
   creditor: {
@@ -107,41 +104,24 @@ export const blankPreset = (): PresetRecord => ({
   vatIncluded: false,
   roundTo5Cents: false,
   footerNote: '',
-  emailSubject: 'Invoice {{number}} from {{creditor}}',
-  emailBody:
-    'Dear {{client}},\n\nPlease find invoice {{number}} attached, for {{total}}, due on {{dueDate}}.\n\nKind regards,\n{{creditor}}',
   lineGroups: [],
 });
 
-// Actual message text sent to clients, so it follows the account's language
-// like the rest of the preset's bill content - not routed through i18next,
-// since these strings' {{placeholders}} must stay literal for fillTemplate().
-const DEFAULT_EMAIL_TEMPLATE: Record<SupportedLanguage, { subject: string; body: string }> = {
-  en: {
-    subject: 'Invoice {{number}} from {{creditor}}',
-    body: 'Dear {{client}},\n\nPlease find invoice {{number}} attached, for {{total}}, due on {{dueDate}}.\n\nKind regards,\n{{creditor}}',
-  },
-  it: {
-    subject: 'Fattura {{number}} da {{creditor}}',
-    body: 'Gentile {{client}},\n\nIn allegato la fattura {{number}}, per un importo di {{total}}, con scadenza {{dueDate}}.\n\nCordiali saluti,\n{{creditor}}',
-  },
-};
-
-export default function PresetDialog({
+export default function CompanyPresetDialog({
   open,
   preset,
   onClose,
   onSaved,
 }: {
   open: boolean;
-  preset: PresetRecord | null;
+  preset: CompanyPresetRecord | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
-  const [form, setForm] = useState<PresetRecord>(blankPreset);
+  const [form, setForm] = useState<CompanyPresetRecord>(blankCompanyPreset);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // A new preset starts in the app's language; editing an existing one never
@@ -150,23 +130,16 @@ export default function PresetDialog({
 
   useEffect(() => {
     if (open) {
-      const templateLang = settings?.language?.toLowerCase() ?? 'en';
-      const template = DEFAULT_EMAIL_TEMPLATE[isSupportedLanguage(templateLang) ? templateLang : 'en'];
       setForm(
         preset
-          ? { ...blankPreset(), ...preset }
-          : {
-              ...blankPreset(),
-              qrLanguage: settings?.language ?? 'EN',
-              emailSubject: template.subject,
-              emailBody: template.body,
-            },
+          ? { ...blankCompanyPreset(), ...preset }
+          : { ...blankCompanyPreset(), qrLanguage: settings?.language ?? 'EN' },
       );
       setError(null);
     }
   }, [open, preset, settings]);
 
-  const update = (patch: Partial<PresetRecord>) => setForm((current) => ({ ...current, ...patch }));
+  const update = (patch: Partial<CompanyPresetRecord>) => setForm((current) => ({ ...current, ...patch }));
 
   // Every invoice created from this preset starts with one group per entry
   // here, each pre-filled with its own unit, price and VAT rate - an "Extra"
@@ -197,7 +170,7 @@ export default function PresetDialog({
       lineGroups: current.lineGroups.filter((_, i) => i !== index),
     }));
 
-  const updateAddress = (patch: Partial<PresetRecord['creditor']['address']>) =>
+  const updateAddress = (patch: Partial<CompanyPresetRecord['creditor']['address']>) =>
     setForm((current) => ({
       ...current,
       creditor: { ...current.creditor, address: { ...current.creditor.address, ...patch } },
@@ -230,7 +203,7 @@ export default function PresetDialog({
     const res = await fetch('/api/files', { method: 'POST', body });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setError(data.error ?? t('presetDialog.logoUploadFailed'));
+      setError(data.error ?? t('companyPresetDialog.logoUploadFailed'));
       return;
     }
     update({ logoFileId: data._id });
@@ -245,13 +218,13 @@ export default function PresetDialog({
       const payload = { ...form, iban: normalizeIban(form.iban) };
       delete (payload as { _id?: string })._id;
 
-      if (preset?._id) await send(`/api/presets/${preset._id}`, 'PATCH', payload);
-      else await send('/api/presets', 'POST', payload);
+      if (preset?._id) await send(`/api/company-presets/${preset._id}`, 'PATCH', payload);
+      else await send('/api/company-presets', 'POST', payload);
 
       onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('presetDialog.couldNotBeSaved'));
+      setError(err instanceof Error ? err.message : t('companyPresetDialog.couldNotBeSaved'));
     } finally {
       setBusy(false);
     }
@@ -259,7 +232,7 @@ export default function PresetDialog({
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={fullScreen}>
-      <DialogTitle>{preset?._id ? t('presetDialog.editTitle') : t('presetDialog.newTitle')}</DialogTitle>
+      <DialogTitle>{preset?._id ? t('companyPresetDialog.editTitle') : t('companyPresetDialog.newTitle')}</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={3}>
           {error && <Alert severity="error">{error}</Alert>}
@@ -267,10 +240,10 @@ export default function PresetDialog({
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 8 }}>
               <TextField
-                label={t('presetDialog.presetName')}
+                label={t('companyPresetDialog.presetName')}
                 value={form.name}
                 onChange={(e) => update({ name: e.target.value })}
-                helperText={t('presetDialog.presetNameHelper')}
+                helperText={t('companyPresetDialog.presetNameHelper')}
                 required
                 fullWidth
               />
@@ -280,10 +253,12 @@ export default function PresetDialog({
                 control={
                   <Switch
                     checked={form.isDefault}
+                    // The default moves by choosing another preset, not by leaving none.
+                    disabled={preset?.isDefault}
                     onChange={(e) => update({ isDefault: e.target.checked })}
                   />
                 }
-                label={t('presetDialog.useByDefault')}
+                label={t('companyPresetDialog.useByDefault')}
               />
             </Grid>
 
@@ -298,7 +273,7 @@ export default function PresetDialog({
                 </Avatar>
                 <Box>
                   <Button component="label" size="small" variant="outlined">
-                    {t('presetDialog.uploadLogo')}
+                    {t('companyPresetDialog.uploadLogo')}
                     <input
                       hidden
                       type="file"
@@ -311,11 +286,11 @@ export default function PresetDialog({
                   </Button>
                   {form.logoFileId && (
                     <Button size="small" onClick={() => update({ logoFileId: null })} sx={{ ml: 1 }}>
-                      {t('presetDialog.removeLogo')}
+                      {t('companyPresetDialog.removeLogo')}
                     </Button>
                   )}
                   <Typography variant="caption" display="block" color="text.secondary">
-                    {t('presetDialog.logoHint')}
+                    {t('companyPresetDialog.logoHint')}
                   </Typography>
                 </Box>
               </Stack>
@@ -323,13 +298,13 @@ export default function PresetDialog({
           </Grid>
 
           <Divider textAlign="left">
-            <Typography variant="overline">{t('presetDialog.creditorSection')}</Typography>
+            <Typography variant="overline">{t('companyPresetDialog.creditorSection')}</Typography>
           </Divider>
 
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label={t('presetDialog.businessOrPerson')}
+                label={t('companyPresetDialog.businessOrPerson')}
                 value={form.creditor.name}
                 onChange={(e) =>
                   update({ creditor: { ...form.creditor, name: e.target.value } })
@@ -340,17 +315,17 @@ export default function PresetDialog({
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label={t('presetDialog.email')}
+                label={t('companyPresetDialog.email')}
                 type="email"
                 value={form.creditor.email}
                 onChange={(e) => update({ creditor: { ...form.creditor, email: e.target.value } })}
-                helperText={t('presetDialog.emailHelper')}
+                helperText={t('companyPresetDialog.emailHelper')}
                 fullWidth
               />
             </Grid>
             <Grid size={{ xs: 8, md: 5 }}>
               <TextField
-                label={t('presetDialog.street')}
+                label={t('companyPresetDialog.street')}
                 value={form.creditor.address.street}
                 onChange={(e) => updateAddress({ street: e.target.value })}
                 fullWidth
@@ -358,7 +333,7 @@ export default function PresetDialog({
             </Grid>
             <Grid size={{ xs: 4, md: 2 }}>
               <TextField
-                label={t('presetDialog.buildingNumber')}
+                label={t('companyPresetDialog.buildingNumber')}
                 value={form.creditor.address.buildingNumber}
                 onChange={(e) => updateAddress({ buildingNumber: houseNumberChars(e.target.value) })}
                 fullWidth
@@ -366,7 +341,7 @@ export default function PresetDialog({
             </Grid>
             <Grid size={{ xs: 4, md: 2 }}>
               <TextField
-                label={t('presetDialog.zip')}
+                label={t('companyPresetDialog.zip')}
                 value={form.creditor.address.zip}
                 onChange={(e) => updateAddress({ zip: digitsOnly(e.target.value, 4) })}
                 slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }}
@@ -376,7 +351,7 @@ export default function PresetDialog({
             </Grid>
             <Grid size={{ xs: 8, md: 3 }}>
               <TextField
-                label={t('presetDialog.city')}
+                label={t('companyPresetDialog.city')}
                 value={form.creditor.address.city}
                 onChange={(e) => updateAddress({ city: withoutDigits(e.target.value) })}
                 required
@@ -385,18 +360,18 @@ export default function PresetDialog({
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label={t('presetDialog.ibanLabel')}
+                label={t('companyPresetDialog.ibanLabel')}
                 value={form.iban}
                 onChange={(e) => updateIban(ibanChars(e.target.value))}
                 error={!ibanValid}
                 helperText={
                   !ibanValid
-                    ? t('presetDialog.ibanInvalid')
+                    ? t('companyPresetDialog.ibanInvalid')
                     : form.iban
                       ? qrIban
-                        ? t('presetDialog.ibanHintQr', { iban: formatIban(form.iban) })
+                        ? t('companyPresetDialog.ibanHintQr', { iban: formatIban(form.iban) })
                         : formatIban(form.iban)
-                      : t('presetDialog.ibanHintDefault')
+                      : t('companyPresetDialog.ibanHintDefault')
                 }
                 required
                 fullWidth
@@ -404,7 +379,7 @@ export default function PresetDialog({
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
               <TextField
-                label={t('presetDialog.vatNumber')}
+                label={t('companyPresetDialog.vatNumber')}
                 value={form.vatNumber}
                 onChange={(e) => update({ vatNumber: e.target.value })}
                 placeholder="CHE-123.456.789 MWST"
@@ -414,41 +389,41 @@ export default function PresetDialog({
           </Grid>
 
           <Divider textAlign="left">
-            <Typography variant="overline">{t('presetDialog.invoiceDefaultsSection')}</Typography>
+            <Typography variant="overline">{t('companyPresetDialog.invoiceDefaultsSection')}</Typography>
           </Divider>
 
           <Grid container spacing={2}>
             <Grid size={{ xs: 6, md: 3 }}>
               <TextField
                 select
-                label={t('presetDialog.referenceType')}
+                label={t('companyPresetDialog.referenceType')}
                 value={form.referenceType}
-                onChange={(e) => update({ referenceType: e.target.value as PresetRecord['referenceType'] })}
+                onChange={(e) => update({ referenceType: e.target.value as CompanyPresetRecord['referenceType'] })}
                 disabled={qrIban}
                 helperText={
                   qrIban
-                    ? t('presetDialog.referenceTypeHintQrIban')
+                    ? t('companyPresetDialog.referenceTypeHintQrIban')
                     : !ibanValid || !form.iban
                       ? undefined
-                      : t('presetDialog.referenceTypeHintOther')
+                      : t('companyPresetDialog.referenceTypeHintOther')
                 }
                 fullWidth
               >
                 <MenuItem value="QRR" disabled={!qrIban}>
-                  {t('presetDialog.referenceQrr')}
+                  {t('companyPresetDialog.referenceQrr')}
                 </MenuItem>
                 <MenuItem value="SCOR" disabled={qrIban}>
-                  {t('presetDialog.referenceScor')}
+                  {t('companyPresetDialog.referenceScor')}
                 </MenuItem>
                 <MenuItem value="NON" disabled={qrIban}>
-                  {t('presetDialog.referenceNone')}
+                  {t('companyPresetDialog.referenceNone')}
                 </MenuItem>
               </TextField>
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
               <TextField
                 select
-                label={t('presetDialog.currency')}
+                label={t('companyPresetDialog.currency')}
                 value={form.currency}
                 onChange={(e) => update({ currency: e.target.value as 'CHF' | 'EUR' })}
                 fullWidth
@@ -463,10 +438,10 @@ export default function PresetDialog({
             <Grid size={{ xs: 6, md: 3 }}>
               <TextField
                 select
-                label={t('presetDialog.language')}
+                label={t('companyPresetDialog.language')}
                 value={form.qrLanguage}
-                onChange={(e) => update({ qrLanguage: e.target.value as PresetRecord['qrLanguage'] })}
-                helperText={t('presetDialog.languageHelper')}
+                onChange={(e) => update({ qrLanguage: e.target.value as CompanyPresetRecord['qrLanguage'] })}
+                helperText={t('companyPresetDialog.languageHelper')}
                 fullWidth
               >
                 {QR_LANGUAGES.map((language) => (
@@ -479,7 +454,7 @@ export default function PresetDialog({
             <Grid size={{ xs: 6, md: 3 }}>
               <TextField
                 select
-                label={t('presetDialog.defaultVat')}
+                label={t('companyPresetDialog.defaultVat')}
                 value={form.defaultVatRate}
                 onChange={(e) => update({ defaultVatRate: Number(e.target.value) })}
                 fullWidth
@@ -494,10 +469,10 @@ export default function PresetDialog({
 
             <Grid size={{ xs: 6, md: 4 }}>
               <TextField
-                label={t('presetDialog.numberPrefix')}
+                label={t('companyPresetDialog.numberPrefix')}
                 value={form.invoicePrefix}
                 onChange={(e) => update({ invoicePrefix: e.target.value })}
-                helperText={t('presetDialog.numberPrefixHelper', {
+                helperText={t('companyPresetDialog.numberPrefixHelper', {
                   next: `${form.invoicePrefix}${String(form.nextNumber).padStart(4, '0')}`,
                 })}
                 fullWidth
@@ -505,7 +480,7 @@ export default function PresetDialog({
             </Grid>
             <Grid size={{ xs: 6, md: 4 }}>
               <TextField
-                label={t('presetDialog.nextNumber')}
+                label={t('companyPresetDialog.nextNumber')}
                 type="number"
                 value={form.nextNumber}
                 onChange={(e) => update({ nextNumber: Number(e.target.value) })}
@@ -514,7 +489,7 @@ export default function PresetDialog({
             </Grid>
             <Grid size={{ xs: 12, md: 4 }}>
               <TextField
-                label={t('presetDialog.paymentTermDays')}
+                label={t('companyPresetDialog.paymentTermDays')}
                 type="number"
                 value={form.paymentTermDays}
                 onChange={(e) => update({ paymentTermDays: Number(e.target.value) })}
@@ -530,7 +505,7 @@ export default function PresetDialog({
                     onChange={(e) => update({ vatIncluded: e.target.checked })}
                   />
                 }
-                label={t('presetDialog.pricesIncludeVat')}
+                label={t('companyPresetDialog.pricesIncludeVat')}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 6 }}>
@@ -541,30 +516,30 @@ export default function PresetDialog({
                     onChange={(e) => update({ roundTo5Cents: e.target.checked })}
                   />
                 }
-                label={t('presetDialog.roundTotals')}
+                label={t('companyPresetDialog.roundTotals')}
               />
             </Grid>
 
             <Grid size={12}>
               <TextField
-                label={t('presetDialog.footerNote')}
+                label={t('companyPresetDialog.footerNote')}
                 value={form.footerNote}
                 onChange={(e) => update({ footerNote: e.target.value })}
                 multiline
                 minRows={2}
-                helperText={t('presetDialog.footerNoteHelper')}
+                helperText={t('companyPresetDialog.footerNoteHelper')}
                 fullWidth
               />
             </Grid>
           </Grid>
 
           <Divider textAlign="left">
-            <Typography variant="overline">{t('presetDialog.lineItemGroupsSection')}</Typography>
+            <Typography variant="overline">{t('companyPresetDialog.lineItemGroupsSection')}</Typography>
           </Divider>
 
           <Stack spacing={1.5}>
             <Typography variant="body2" color="text.secondary">
-              {t('presetDialog.lineItemGroupsIntro')}
+              {t('companyPresetDialog.lineItemGroupsIntro')}
             </Typography>
 
             <Stack spacing={1.5}>
@@ -573,8 +548,8 @@ export default function PresetDialog({
                   <Grid container spacing={1.5} alignItems="center">
                     <Grid size={{ xs: 12, sm: 5 }}>
                       <TextField
-                        label={t('presetDialog.groupName')}
-                        placeholder={t('presetDialog.groupNamePlaceholder')}
+                        label={t('companyPresetDialog.groupName')}
+                        placeholder={t('companyPresetDialog.groupNamePlaceholder')}
                         value={group.name}
                         onChange={(e) => updateLineGroup(index, { name: e.target.value })}
                         fullWidth
@@ -583,7 +558,7 @@ export default function PresetDialog({
                     <Grid size={{ xs: 4, sm: 2 }}>
                       <TextField
                         select
-                        label={t('presetDialog.unit')}
+                        label={t('companyPresetDialog.unit')}
                         value={group.unit}
                         onChange={(e) => updateLineGroup(index, { unit: e.target.value })}
                         fullWidth
@@ -599,7 +574,7 @@ export default function PresetDialog({
                     </Grid>
                     <Grid size={{ xs: 4, sm: 2 }}>
                       <DecimalField
-                        label={t('presetDialog.unitPrice')}
+                        label={t('companyPresetDialog.unitPrice')}
                         value={group.unitPrice}
                         onChange={(value) => updateLineGroup(index, { unitPrice: value })}
                         fullWidth
@@ -608,7 +583,7 @@ export default function PresetDialog({
                     <Grid size={{ xs: 3, sm: 2 }}>
                       <TextField
                         select
-                        label={t('presetDialog.vat')}
+                        label={t('companyPresetDialog.vat')}
                         value={group.vatRate}
                         onChange={(e) => updateLineGroup(index, { vatRate: Number(e.target.value) })}
                         fullWidth
@@ -638,31 +613,10 @@ export default function PresetDialog({
               onClick={addLineGroup}
               sx={{ alignSelf: 'flex-start' }}
             >
-              {t('presetDialog.addGroup')}
+              {t('companyPresetDialog.addGroup')}
             </Button>
           </Stack>
 
-          <Divider textAlign="left">
-            <Typography variant="overline">{t('presetDialog.emailTemplateSection')}</Typography>
-          </Divider>
-
-          <Stack spacing={2}>
-            <TextField
-              label={t('presetDialog.subject')}
-              value={form.emailSubject}
-              onChange={(e) => update({ emailSubject: e.target.value })}
-              fullWidth
-            />
-            <TextField
-              label={t('presetDialog.body')}
-              value={form.emailBody}
-              onChange={(e) => update({ emailBody: e.target.value })}
-              multiline
-              minRows={4}
-              helperText={t('presetDialog.bodyHelper')}
-              fullWidth
-            />
-          </Stack>
         </Stack>
       </DialogContent>
       <DialogActions>
@@ -680,7 +634,7 @@ export default function PresetDialog({
             form.lineGroups.some((group) => !group.name.trim())
           }
         >
-          {busy ? t('common.saving') : t('presetDialog.save')}
+          {busy ? t('common.saving') : t('companyPresetDialog.save')}
         </Button>
       </DialogActions>
     </Dialog>

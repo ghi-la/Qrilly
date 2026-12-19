@@ -1,28 +1,20 @@
 import { Invoice, WorkEntry } from '@/lib/models';
 import { HttpError, ok, requireOids, requireUser, route } from '@/lib/api';
 import { firstIssue, invoiceSchema } from '@/lib/schemas';
-import { buildInvoiceDoc, decryptInvoices, encryptInvoice, purgeExpiredInvoices } from '@/lib/invoices';
+import { INVOICE_TTL_MS } from '@/lib/expiry';
+import { buildInvoiceDoc, decryptInvoices, encryptInvoice, liveInvoices, purgeExpired } from '@/lib/invoices';
 
 export const runtime = 'nodejs';
 
 export const GET = route(async (req: Request) => {
   const userId = await requireUser();
   const url = new URL(req.url);
-  const status = url.searchParams.get('status');
   const search = (url.searchParams.get('q') ?? '').trim().toLowerCase();
   const limit = Math.min(Number(url.searchParams.get('limit')) || 200, 500);
 
-  await purgeExpiredInvoices(userId);
+  await purgeExpired(userId);
 
-  // "trash" is its own view; every other listing leaves deleted invoices out.
-  const query: Record<string, unknown> = { userId, deletedAt: status === 'trash' ? { $ne: null } : null };
-  if (status && status !== 'all' && status !== 'trash') query.status = status;
-
-  if (url.searchParams.get('countOnly') === '1') {
-    return ok({ count: await Invoice.countDocuments(query) });
-  }
-
-  const docs = await Invoice.find(query).sort({ issueDate: -1, createdAt: -1 }).limit(limit).lean();
+  const docs = await Invoice.find(liveInvoices(userId)).sort({ createdAt: -1 }).limit(limit).lean();
   const invoices = await decryptInvoices(userId, docs as Record<string, unknown>[]);
 
   // Debtor names are ciphertext at rest, so the text search runs after
@@ -68,11 +60,14 @@ export const POST = route(async (req: Request) => {
       (e) => String(e.presetId) === String(first.presetId) && String(e.clientId) === String(first.clientId),
     );
     if (!sameBatch || String(first.presetId) !== parsed.data.presetId) {
-      throw new HttpError(400, 'Hours from different clients or presets cannot be billed on one invoice.');
+      throw new HttpError(400, 'Hours from different clients or company presets cannot be billed on one invoice.');
     }
   }
 
-  const doc = await buildInvoiceDoc(userId, { ...parsed.data, status: undefined });
+  // Expired invoices must not hold on to a number the user wants to reuse.
+  await purgeExpired(userId);
+
+  const doc = { ...(await buildInvoiceDoc(userId, parsed.data)), expiresAt: new Date(Date.now() + INVOICE_TTL_MS) };
   const encrypted = await encryptInvoice(userId, doc);
   const created = await Invoice.create(encrypted);
 
@@ -81,12 +76,12 @@ export const POST = route(async (req: Request) => {
   if (entryIds.length > 0) {
     const claimed = await WorkEntry.updateMany(
       { _id: { $in: entryIds }, userId, billed: false },
-      { $set: { billed: true, invoiceId: created._id } },
+      { $set: { billed: true, invoiceId: created._id, expiresAt: doc.expiresAt } },
     );
     if (claimed.modifiedCount !== entryIds.length) {
       await WorkEntry.updateMany(
         { userId, invoiceId: created._id },
-        { $set: { billed: false, invoiceId: null } },
+        { $set: { billed: false, invoiceId: null, expiresAt: null } },
       );
       await Invoice.deleteOne({ _id: created._id, userId });
       throw new HttpError(409, 'Some of the selected hours were billed by another request.');

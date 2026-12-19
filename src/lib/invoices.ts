@@ -1,7 +1,6 @@
 import type { Types } from 'mongoose';
 import { HttpError } from './api';
-import { FileAsset, Invoice, Preset, WorkEntry, type InvoiceDoc } from './models';
-import { TRASH_MS } from './trash';
+import { CompanyPreset, FileAsset, Invoice, WorkEntry, type InvoiceDoc } from './models';
 import {
   INVOICE_ENCRYPTED_PATHS,
   decryptDoc,
@@ -9,14 +8,15 @@ import {
   getUserDek,
 } from './serverCrypto';
 import { deriveReference, hasZipAndCity, isSwissIban, normalizeIban } from './qrbill';
+import { INVOICE_TTL_DAYS } from './expiry';
 import { computeTotals } from './totals';
 import { renderInvoicePdf } from './pdf';
 import type { z } from 'zod';
 import type { invoiceSchema } from './schemas';
 
-export { fillTemplate } from './template';
-
 type InvoiceInput = z.infer<typeof invoiceSchema>;
+
+export const INVOICE_GONE = `Invoice not found. Invoices are only available for ${INVOICE_TTL_DAYS} days.`;
 
 // Server-side messages stay English for now - see the i18n plan's "out of
 // scope" section on server-side error translation.
@@ -27,25 +27,21 @@ const REFERENCE_ERROR_MESSAGES: Record<ReturnType<typeof deriveReference>['error
 };
 
 /**
- * Turns a validated payload plus the referenced preset into the document that
- * gets stored. Creditor details are copied rather than referenced so that
- * editing a preset later never rewrites history on issued invoices.
+ * Turns a validated payload plus the referenced company preset into the
+ * document that gets stored. Creditor details are copied rather than
+ * referenced, so editing the preset never changes an invoice already generated.
  */
-export async function buildInvoiceDoc(
-  userId: Types.ObjectId,
-  input: InvoiceInput,
-  existing?: Record<string, unknown>,
-) {
-  const preset = await Preset.findOne({ _id: input.presetId, userId }).lean();
-  if (!preset) throw new HttpError(404, 'That preset no longer exists.');
+export async function buildInvoiceDoc(userId: Types.ObjectId, input: InvoiceInput) {
+  const preset = await CompanyPreset.findOne({ _id: input.presetId, userId }).lean();
+  if (!preset) throw new HttpError(404, 'That company preset no longer exists.');
 
   const iban = normalizeIban(preset.iban);
   if (!isSwissIban(iban)) {
-    throw new HttpError(400, 'This preset has no valid Swiss or Liechtenstein IBAN yet. Add your real IBAN under Settings > Presets.');
+    throw new HttpError(400, 'This company preset has no valid Swiss or Liechtenstein IBAN yet. Add your real IBAN under Settings.');
   }
 
   if (!hasZipAndCity(preset.creditor?.address)) {
-    throw new HttpError(400, 'This preset has no ZIP or city yet, and the QR-bill requires both. Add them under Settings > Presets.');
+    throw new HttpError(400, 'This company preset has no ZIP or city yet, and the QR-bill requires both. Add them under Settings.');
   }
 
   if (input.dueDate < input.issueDate) {
@@ -75,7 +71,6 @@ export async function buildInvoiceDoc(
       presetId: preset._id,
       clientId: input.clientId || null,
       number,
-      status: input.status ?? (existing?.status as string) ?? 'draft',
       issueDate: input.issueDate,
       dueDate: input.dueDate,
       creditor: preset.creditor,
@@ -104,16 +99,16 @@ export async function buildInvoiceDoc(
 }
 
 /**
- * Reserves the next number on the preset. `findOneAndUpdate` with `$inc` is
+ * Reserves the next number on the company preset. `findOneAndUpdate` with `$inc` is
  * atomic, so two invoices created at the same moment can't claim the same one.
  */
 async function nextInvoiceNumber(userId: Types.ObjectId, presetId: unknown) {
-  const preset = await Preset.findOneAndUpdate(
+  const preset = await CompanyPreset.findOneAndUpdate(
     { _id: presetId, userId },
     { $inc: { nextNumber: 1 } },
     { new: false },
   ).lean();
-  if (!preset) throw new HttpError(404, 'That preset no longer exists.');
+  if (!preset) throw new HttpError(404, 'That company preset no longer exists.');
   const seq = preset.nextNumber ?? 1;
   return { seq, number: `${preset.invoicePrefix ?? ''}${String(seq).padStart(4, '0')}` };
 }
@@ -123,7 +118,7 @@ async function nextInvoiceNumber(userId: Types.ObjectId, presetId: unknown) {
  * the meantime - otherwise the gap stays rather than risking a duplicate.
  */
 export async function releaseInvoiceNumber(userId: Types.ObjectId, presetId: unknown, seq: number) {
-  await Preset.updateOne({ _id: presetId, userId, nextNumber: seq + 1 }, { $inc: { nextNumber: -1 } });
+  await CompanyPreset.updateOne({ _id: presetId, userId, nextNumber: seq + 1 }, { $inc: { nextNumber: -1 } });
 }
 
 export async function encryptInvoice(userId: Types.ObjectId, doc: Record<string, unknown>) {
@@ -137,34 +132,33 @@ export async function decryptInvoices(userId: Types.ObjectId, docs: Record<strin
   return Promise.all(docs.map((doc) => decryptDoc(dek, doc, INVOICE_ENCRYPTED_PATHS)));
 }
 
+/**
+ * The filter every invoice read goes through. MongoDB's TTL sweep can lag a
+ * minute or more behind, so an expired invoice is hidden here, not just there.
+ */
+export const liveInvoices = (userId: Types.ObjectId) => ({ userId, expiresAt: { $gt: new Date() } });
+
 /** Loads one invoice, decrypted, or throws. Ownership is part of the query. */
 export async function loadInvoice(
   userId: Types.ObjectId,
   invoiceId: Types.ObjectId,
 ): Promise<InvoiceDoc> {
-  const doc = await Invoice.findOne({ _id: invoiceId, userId, deletedAt: null }).lean();
-  if (!doc) throw new HttpError(404, 'Invoice not found.');
+  const doc = await Invoice.findOne({ ...liveInvoices(userId), _id: invoiceId }).lean();
+  if (!doc) throw new HttpError(404, INVOICE_GONE);
   const [decrypted] = await decryptInvoices(userId, [doc as Record<string, unknown>]);
   return decrypted as unknown as InvoiceDoc;
 }
 
-/** Removes invoices (and the hours they billed) for good. */
-export async function deleteInvoicesForever(userId: Types.ObjectId, ids: unknown[]) {
-  if (ids.length === 0) return;
-  await WorkEntry.deleteMany({ userId, billed: true, invoiceId: { $in: ids } });
-  await Invoice.deleteMany({ userId, _id: { $in: ids } });
+/**
+ * Removes whatever has expired without waiting for MongoDB's TTL sweep, so an
+ * expired invoice can't keep its number taken in the meantime.
+ */
+export async function purgeExpired(userId: Types.ObjectId) {
+  const expired = { userId, expiresAt: { $ne: null, $lte: new Date() } };
+  await Promise.all([WorkEntry.deleteMany(expired), Invoice.deleteMany(expired)]);
 }
 
-/** Lazily empties the trash: anything deleted more than TRASH_DAYS ago goes for good. */
-export async function purgeExpiredInvoices(userId: Types.ObjectId) {
-  const expired = await Invoice.distinct('_id', {
-    userId,
-    deletedAt: { $ne: null, $lt: new Date(Date.now() - TRASH_MS) },
-  });
-  await deleteInvoicesForever(userId, expired);
-}
-
-/** Rebuilds the PDF from the stored record. Nothing is cached or persisted. */
+/** Renders the PDF from the stored record. The file itself is never stored. */
 export async function renderInvoice(userId: Types.ObjectId, invoiceId: Types.ObjectId) {
   const invoice = await loadInvoice(userId, invoiceId);
 

@@ -129,7 +129,6 @@ interface FormState {
   referenceKey: string;
   debtor: {
     name: string;
-    email: string;
     address: {
       street: string;
       buildingNumber: string;
@@ -160,7 +159,6 @@ const blankForm = (): FormState => ({
   referenceKey: '',
   debtor: {
     name: '',
-    email: '',
     address: { street: '', buildingNumber: '', zip: '', city: '', country: 'CH' },
   },
   groups: [emptyGroup()],
@@ -285,7 +283,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
   // sharing one preset and client - seeds this invoice's groups instead of
   // the usual "one blank line per preset group" default.
   const fromEntriesIds = searchParams.get('fromEntries');
-  const { data: presets } = useSWR<Preset[]>('/api/presets', fetcher);
+  const { data: presets } = useSWR<Preset[]>('/api/company-presets', fetcher);
   const { data: clients } = useSWR<ClientRecord[]>('/api/clients', fetcher);
   const { data: invoice, isLoading } = useSWR<Record<string, unknown>>(
     invoiceId ? `/api/invoices/${invoiceId}` : null,
@@ -583,7 +581,6 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
         clientId: '',
         debtor: {
           name: '',
-          email: '',
           address: { street: '', buildingNumber: '', zip: '', city: '', country: 'CH' },
         },
       });
@@ -593,7 +590,6 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
       clientId,
       debtor: {
         name: client.name ?? '',
-        email: client.email ?? '',
         address: {
           street: client.address?.street ?? '',
           buildingNumber: client.address?.buildingNumber ?? '',
@@ -630,7 +626,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
   if (invoiceId && isLoading) return <Loading label={t('invoiceEditor.loadingInvoice')} />;
   if (presets && presets.length === 0) {
     return (
-      <Alert severity="info" action={<Button href="/settings/presets">{t('invoiceEditor.needsPresetAction')}</Button>}>
+      <Alert severity="info" action={<Button href="/settings#company-presets">{t('invoiceEditor.needsPresetAction')}</Button>}>
         {t('invoiceEditor.needsPresetTitle')}
       </Alert>
     );
@@ -643,7 +639,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
       {ibanMissing && (
         <Alert
           severity="warning"
-          action={<Button href="/settings/presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
+          action={<Button href="/settings#company-presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
         >
           {t('invoiceEditor.ibanMissingTitle')}
         </Alert>
@@ -652,7 +648,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
       {addressMissing && (
         <Alert
           severity="warning"
-          action={<Button href="/settings/presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
+          action={<Button href="/settings#company-presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
         >
           {t('invoiceEditor.addressMissingTitle')}
         </Alert>
@@ -824,24 +820,13 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
             </Grid>
             <Grid size={{ xs: 12, md: 7 }}>
               <Stack spacing={2}>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField
-                    label={t('invoiceEditor.name')}
-                    value={form.debtor.name}
-                    onChange={(e) => update({ debtor: { ...form.debtor, name: e.target.value } })}
-                    required
-                    fullWidth
-                  />
-                  <TextField
-                    label={t('invoiceEditor.email')}
-                    type="email"
-                    value={form.debtor.email}
-                    onChange={(e) =>
-                      update({ debtor: { ...form.debtor, email: e.target.value } })
-                    }
-                    fullWidth
-                  />
-                </Stack>
+                <TextField
+                  label={t('invoiceEditor.name')}
+                  value={form.debtor.name}
+                  onChange={(e) => update({ debtor: { ...form.debtor, name: e.target.value } })}
+                  required
+                  fullWidth
+                />
                 <Grid container spacing={1.5}>
                   <Grid size={{ xs: 8, sm: 5 }}>
                     <TextField

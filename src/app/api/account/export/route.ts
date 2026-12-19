@@ -1,5 +1,6 @@
-import { Client, FileAsset, Invoice, Preset, User, WorkEntry } from '@/lib/models';
+import { Client, CompanyPreset, FileAsset, Invoice, User, WorkEntry } from '@/lib/models';
 import { HttpError, requireUser, route } from '@/lib/api';
+import { liveInvoices, purgeExpired } from '@/lib/invoices';
 import {
   CLIENT_ENCRYPTED_PATHS,
   INVOICE_ENCRYPTED_PATHS,
@@ -17,14 +18,15 @@ export const GET = route(async () => {
   const user = await User.findById(userId).select({ name: 1, email: 1, language: 1, createdAt: 1 }).lean();
   if (!user) throw new HttpError(404, 'User not found.');
 
+  await purgeExpired(userId);
   const dek = await getUserDek(userId);
   const decryptAll = (docs: unknown[], paths: string[]) =>
     Promise.all(docs.map((doc) => decryptDoc(dek, doc as Record<string, unknown>, paths)));
 
-  const [presets, clients, invoices, entries, files] = await Promise.all([
-    Preset.find({ userId }).lean(),
+  const [companyPresets, clients, invoices, entries, files] = await Promise.all([
+    CompanyPreset.find({ userId }).lean(),
     Client.find({ userId }).lean(),
-    Invoice.find({ userId }).sort({ issueDate: 1 }).lean(),
+    Invoice.find(liveInvoices(userId)).sort({ issueDate: 1 }).lean(),
     WorkEntry.find({ userId }).sort({ entryDate: 1 }).lean(),
     FileAsset.find({ userId }).lean(),
   ]);
@@ -32,7 +34,7 @@ export const GET = route(async () => {
   const body = {
     exportedAt: new Date().toISOString(),
     account: user,
-    presets,
+    companyPresets,
     clients: await decryptAll(clients, CLIENT_ENCRYPTED_PATHS),
     invoices: await decryptAll(invoices, INVOICE_ENCRYPTED_PATHS),
     workEntries: await decryptAll(entries, WORK_ENTRY_ENCRYPTED_PATHS),

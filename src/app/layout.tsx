@@ -4,7 +4,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Qrilly - Swiss QR-bill invoices',
-  description: 'Create, store and send Swiss QR-bill invoices from reusable sender presets.',
+  description: 'Generate Swiss QR-bill invoices and download them as PDF.',
   appleWebApp: { capable: true, statusBarStyle: 'default', title: 'Qrilly' },
 };
 

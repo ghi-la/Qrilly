@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { connectDB } from '@/lib/db';
-import { Preset, User } from '@/lib/models';
+import { CompanyPreset, User } from '@/lib/models';
 import { HttpError, ok, route } from '@/lib/api';
 import { isDisposableEmail, isValidEmail, passwordProblem } from '@/lib/validation';
 import { sendVerificationEmail } from '@/lib/email';
@@ -53,10 +53,10 @@ export const POST = route(async (req: Request) => {
     emailVerificationSentAt: new Date(),
   });
 
-  // A starter preset so the first invoice is one form away rather than two.
-  await Preset.create({
+  // The one company preset every account starts with; more are added in Settings.
+  await CompanyPreset.create({
     userId: user._id,
-    name: 'My business',
+    name: 'My company',
     isDefault: true,
     creditor: { name: user.name, email: cleanEmail, address: { country: 'CH' } },
     iban: 'CH0000000000000000000',

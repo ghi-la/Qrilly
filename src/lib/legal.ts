@@ -6,7 +6,7 @@ export interface LegalSection {
   body: string[];
 }
 
-export const LEGAL_UPDATED = '2026-10-01';
+export const LEGAL_UPDATED = '2026-12-19';
 
 type Content = Record<LegalDoc, LegalSection[]>;
 
@@ -22,7 +22,7 @@ const en: Content = {
       heading: 'What is stored',
       body: [
         'Account: your name, email address and a hashed password.',
-        'Content you create: sender presets (business name, address, IBAN, logo, numbering), clients, logged hours and invoices, including the names, addresses and email addresses of the people you bill.',
+        'Content you create: company presets (business name, address, IBAN, logo, numbering), clients, logged hours and, for 7 days, the invoices you generate, including the names, addresses and email addresses of the people you bill.',
         'Technical data: a session cookie that keeps you signed in, and your language and colour-mode choice kept in your browser. There are no advertising or analytics trackers.',
       ],
     },
@@ -30,20 +30,20 @@ const en: Content = {
       heading: 'Where it is stored and who can see it',
       body: [
         'Everything is stored in a cloud database (MongoDB Atlas), not locally, and the app is run by other third-party providers (hosting and email delivery). Those providers, and whoever administers the database, can access what is stored there.',
-        'Only some data is encrypted: client and invoice personal details (names, emails, addresses, notes, line-item text). Everything else - your account name and email, your sender presets including the IBAN, amounts, dates, invoice numbers, quantities and group names - is stored in plain, readable form, so the database administrator can see it. The encryption key is held by the service itself, so even encrypted data can be accessed by whoever controls it. Passwords are the only thing stored hashed.',
+        'Only some data is encrypted: client and invoice personal details (names, emails, addresses, notes, line-item text). Everything else - your account name and email, your company presets including the IBAN, amounts, dates, invoice numbers, quantities and group names - is stored in plain, readable form, so the database administrator can see it. The encryption key is held by the service itself, so even encrypted data can be accessed by whoever controls it. Passwords are the only thing stored hashed.',
         'Data may be processed on servers outside Switzerland.',
       ],
     },
     {
       heading: 'Emails',
       body: [
-        'When you ask the app to send an email (account confirmation, password reset, an invoice to your client), the recipient address and the message, including any attached invoice PDF, pass through an email delivery provider.',
+        'The app only emails you about your account (confirmation and password reset). Your address and the message pass through an email delivery provider. Invoices are never emailed by the app: you download them and send them yourself.',
       ],
     },
     {
       heading: 'Your control',
       body: [
-        'You can download all your data and delete your account from Settings. Deleted invoices stay in a trash for 15 days before being removed. Deleting is on you: keep your own backups and records.',
+        'You can download all your data and delete your account from Settings. Invoices, and the hours billed on them, are deleted automatically 7 days after the invoice is created; you can delete them sooner. Copies may remain for a limited time in the database provider’s backups. Qrilly is not an archive: download your invoices and keep your own records.',
       ],
     },
     {
@@ -57,13 +57,13 @@ const en: Content = {
     {
       heading: 'What Qrilly is',
       body: [
-        'Qrilly is a free tool for creating, storing and sending Swiss QR-bill invoices. Using it is entirely optional and your own choice. By creating an account or using the service you accept these terms; if you do not accept them, please do not use it.',
+        'Qrilly is a free tool for generating Swiss QR-bill invoices. It does not archive them and does not send them for you. Using it is entirely optional and your own choice. By creating an account or using the service you accept these terms; if you do not accept them, please do not use it.',
       ],
     },
     {
       heading: 'You are responsible for your use and your data',
       body: [
-        'You alone decide what you enter and what you do with it. You are solely responsible for the accuracy and legality of everything you provide - your payment details and IBAN, amounts, VAT rates, invoice contents, and the personal data of your clients - and for the invoices you create, send, cancel or delete.',
+        'You alone decide what you enter and what you do with it. You are solely responsible for the accuracy and legality of everything you provide - your payment details and IBAN, amounts, VAT rates, invoice contents, and the personal data of your clients - and for the invoices you create, send or delete.',
         'You confirm that you are entitled to process the personal data of the people you enter, and that you meet your own legal duties as an invoice issuer (bookkeeping, VAT, data protection, record retention).',
         'Check every invoice and its QR bill before you rely on it. Qrilly does not review your invoices and is not a party to any contract or payment between you and your clients.',
       ],
@@ -79,15 +79,15 @@ const en: Content = {
       body: [
         'Passwords are hashed (a one-way transformation): the publisher cannot read them back and never stores them in plain text.',
         'Your clients’ and invoices’ personal details are encrypted (AES-256-GCM, reversible with a key) before being written to the database: client names, emails, addresses and notes; invoice recipient names, emails and addresses, group titles, line-item descriptions, messages and notes; and the notes on logged hours. Each account has its own key, which is in turn protected by a master key held by the service.',
-        'Not everything is encrypted: your account name and email, your sender presets (business name, address, IBAN, logo, numbering and defaults), amounts, dates, invoice numbers, quantities and group names are stored as normal readable data, because the service needs them to work.',
+        'Not everything is encrypted: your account name and email, your company presets (business name, address, IBAN, logo, numbering and defaults), amounts, dates, invoice numbers, quantities and group names are stored as normal readable data, because the service needs them to work.',
         'Because the service holds the keys it needs to display and rebuild your invoices, encryption protects against a leak of the database on its own; it is not end-to-end encryption and does not prevent the service itself from technically accessing your data.',
         'No system is perfectly secure. Do not store anything you are not prepared to risk.',
       ],
     },
     {
-      heading: 'Deleting and restoring',
+      heading: 'Invoices are kept for 7 days',
       body: [
-        'A deleted invoice is kept in a trash for 15 days, during which you can restore it; after that it is removed permanently together with the hours it billed. An invoice already marked as paid cannot be deleted. You can delete your whole account at any time under Settings, and download all your data before you do.',
+        'An invoice is available for 7 days after you create it. After that it is removed permanently together with the hours it billed, and cannot be recovered. It is up to you to download it in time and to keep it for as long as the law requires. You can delete your whole account at any time under Settings, and download all your data before you do.',
         'Keep your own backups and records: the publisher does not guarantee that data will never be lost, altered or unavailable.',
       ],
     },
@@ -120,7 +120,7 @@ const it: Content = {
       heading: 'Cosa viene salvato',
       body: [
         'Account: nome, indirizzo email e una password sotto forma di hash.',
-        'Contenuti che crei: preset mittente (nome dell’attività, indirizzo, IBAN, logo, numerazione), clienti, ore registrate e fatture, compresi nomi, indirizzi ed email delle persone a cui fatturi.',
+        'Contenuti che crei: preset aziendali (nome dell’attività, indirizzo, IBAN, logo, numerazione), clienti, ore registrate e, per 7 giorni, le fatture che generi, compresi nomi, indirizzi ed email delle persone a cui fatturi.',
         'Dati tecnici: un cookie di sessione che ti mantiene connesso e la scelta di lingua e tema, salvate nel tuo browser. Non ci sono tracker pubblicitari o di analisi.',
       ],
     },
@@ -128,20 +128,20 @@ const it: Content = {
       heading: 'Dove sono salvati e chi può vederli',
       body: [
         'Tutto è salvato in un database cloud (MongoDB Atlas), non in locale, e l’app è gestita da altri fornitori terzi (hosting e invio email). Questi fornitori, e chi amministra il database, possono accedere a ciò che vi è salvato.',
-        'Solo alcuni dati sono cifrati: i dati personali di clienti e fatture (nomi, email, indirizzi, note, testo delle righe). Tutto il resto - nome ed email dell’account, preset mittente compreso l’IBAN, importi, date, numeri di fattura, quantità e nomi dei gruppi - è salvato in chiaro, quindi l’amministratore del database può vederlo. La chiave di cifratura è custodita dal servizio stesso, quindi anche i dati cifrati sono accessibili a chi lo controlla. Le password sono l’unica cosa salvata con hash.',
+        'Solo alcuni dati sono cifrati: i dati personali di clienti e fatture (nomi, email, indirizzi, note, testo delle righe). Tutto il resto - nome ed email dell’account, preset aziendali compreso l’IBAN, importi, date, numeri di fattura, quantità e nomi dei gruppi - è salvato in chiaro, quindi l’amministratore del database può vederlo. La chiave di cifratura è custodita dal servizio stesso, quindi anche i dati cifrati sono accessibili a chi lo controlla. Le password sono l’unica cosa salvata con hash.',
         'I dati possono essere trattati su server fuori dalla Svizzera.',
       ],
     },
     {
       heading: 'Email',
       body: [
-        'Quando chiedi all’app di inviare un’email (conferma dell’account, reimpostazione della password, una fattura al tuo cliente), l’indirizzo del destinatario e il messaggio, compreso l’eventuale PDF allegato, passano da un servizio di invio email.',
+        'L’app ti scrive solo per il tuo account (conferma e reimpostazione della password). Il tuo indirizzo e il messaggio passano da un servizio di invio email. Le fatture non vengono mai inviate dall’app: le scarichi e le invii tu.',
       ],
     },
     {
       heading: 'Il tuo controllo',
       body: [
-        'Puoi scaricare tutti i tuoi dati ed eliminare l’account da Impostazioni. Le fatture eliminate restano 15 giorni nel cestino prima di essere rimosse. Eliminare spetta a te: conserva i tuoi backup e i tuoi registri.',
+        'Puoi scaricare tutti i tuoi dati ed eliminare l’account da Impostazioni. Le fatture, e le ore che fatturano, vengono eliminate automaticamente 7 giorni dopo la creazione della fattura; puoi eliminarle anche prima. Alcune copie possono restare per un periodo limitato nei backup del fornitore del database. Qrilly non è un archivio: scarica le fatture e conserva i tuoi registri.',
       ],
     },
     {
@@ -155,13 +155,13 @@ const it: Content = {
     {
       heading: 'Che cos’è Qrilly',
       body: [
-        'Qrilly è uno strumento gratuito per creare, conservare e inviare fatture con polizza QR svizzera. Il suo uso è del tutto facoltativo e una tua scelta. Creando un account o usando il servizio accetti queste condizioni; se non le accetti, non usarlo.',
+        'Qrilly è uno strumento gratuito per generare fatture con polizza QR svizzera. Non le archivia e non le invia al posto tuo. Il suo uso è del tutto facoltativo e una tua scelta. Creando un account o usando il servizio accetti queste condizioni; se non le accetti, non usarlo.',
       ],
     },
     {
       heading: 'Sei responsabile del tuo uso e dei tuoi dati',
       body: [
-        'Sei tu solo a decidere cosa inserire e cosa farne. Sei l’unico responsabile dell’esattezza e della liceità di tutto ciò che fornisci - coordinate di pagamento e IBAN, importi, aliquote IVA, contenuto delle fatture e dati personali dei tuoi clienti - e delle fatture che crei, invii, annulli o elimini.',
+        'Sei tu solo a decidere cosa inserire e cosa farne. Sei l’unico responsabile dell’esattezza e della liceità di tutto ciò che fornisci - coordinate di pagamento e IBAN, importi, aliquote IVA, contenuto delle fatture e dati personali dei tuoi clienti - e delle fatture che crei, invii o elimini.',
         'Confermi di essere autorizzato a trattare i dati personali delle persone che inserisci e di rispettare i tuoi obblighi di legge come emittente di fatture (contabilità, IVA, protezione dei dati, conservazione dei documenti).',
         'Controlla ogni fattura e la sua polizza QR prima di farci affidamento. Qrilly non verifica le tue fatture e non è parte di alcun contratto o pagamento tra te e i tuoi clienti.',
       ],
@@ -177,15 +177,15 @@ const it: Content = {
       body: [
         'Le password sono sottoposte a hash (trasformazione a senso unico): l’editore non può rileggerle e non le conserva mai in chiaro.',
         'I dati personali di clienti e fatture sono cifrati (AES-256-GCM, reversibile con una chiave) prima di essere scritti nel database: nomi, email, indirizzi e note dei clienti; nomi, email e indirizzi dei destinatari delle fatture, titoli dei gruppi, descrizioni delle righe, messaggi e note; e le note delle ore registrate. Ogni account ha una propria chiave, a sua volta protetta da una chiave principale custodita dal servizio.',
-        'Non tutto è cifrato: nome ed email dell’account, preset mittente (nome dell’attività, indirizzo, IBAN, logo, numerazione e valori predefiniti), importi, date, numeri di fattura, quantità e nomi dei gruppi sono salvati come normali dati leggibili, perché il servizio ne ha bisogno per funzionare.',
+        'Non tutto è cifrato: nome ed email dell’account, preset aziendali (nome dell’attività, indirizzo, IBAN, logo, numerazione e valori predefiniti), importi, date, numeri di fattura, quantità e nomi dei gruppi sono salvati come normali dati leggibili, perché il servizio ne ha bisogno per funzionare.',
         'Poiché il servizio possiede le chiavi necessarie per mostrare e ricreare le tue fatture, la cifratura protegge dalla fuga del solo database; non è una cifratura end-to-end e non impedisce al servizio stesso di accedere tecnicamente ai tuoi dati.',
         'Nessun sistema è perfettamente sicuro. Non salvare nulla che non sei disposto a rischiare.',
       ],
     },
     {
-      heading: 'Eliminazione e ripristino',
+      heading: 'Le fatture sono conservate per 7 giorni',
       body: [
-        'Una fattura eliminata resta nel cestino per 15 giorni, durante i quali puoi ripristinarla; dopo viene rimossa definitivamente insieme alle ore che fatturava. Una fattura già segnata come pagata non può essere eliminata. Puoi eliminare l’intero account in qualsiasi momento da Impostazioni e scaricare prima tutti i tuoi dati.',
+        'Una fattura è disponibile per 7 giorni dalla creazione. Dopo viene rimossa definitivamente insieme alle ore che fatturava e non può essere recuperata. Spetta a te scaricarla in tempo e conservarla per il periodo richiesto dalla legge. Puoi eliminare l’intero account in qualsiasi momento da Impostazioni e scaricare prima tutti i tuoi dati.',
         'Conserva i tuoi backup e i tuoi registri: l’editore non garantisce che i dati non vengano mai persi, alterati o resi non disponibili.',
       ],
     },
