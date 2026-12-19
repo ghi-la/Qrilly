@@ -465,6 +465,7 @@ const it: typeof en = {
     entriesMismatch: 'Le voci selezionate devono condividere lo stesso preset e cliente.',
     presetGone: 'Quel preset non esiste più.',
     ibanMissingTitle: 'Questo preset ha ancora un IBAN segnaposto. Inserisci il tuo vero IBAN svizzero prima di creare fatture.',
+    addressMissingTitle: 'In questo preset mancano il CAP o la città. La fattura QR li richiede entrambi: aggiungili prima di creare fatture.',
     ibanMissingAction: 'Apri i preset',
   },
   settings: {

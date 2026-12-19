@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hasZipAndCity } from './qrbill';
 
 /**
  * One schema per payload, used by the API routes. Anything the client sends is
@@ -34,7 +35,11 @@ export const presetLineGroupSchema = z.object({
 export const presetSchema = z.object({
   name: trimmed(80).min(1, 'Give the preset a name.'),
   isDefault: z.boolean().default(false),
-  creditor: partySchema,
+  // Unlike a client's, the creditor's address is mandatory on the QR slip.
+  creditor: partySchema.refine((party) => hasZipAndCity(party.address), {
+    message: 'Enter your ZIP and city - the QR-bill requires them.',
+    path: ['address'],
+  }),
   iban: trimmed(40).min(1, 'An IBAN is required.'),
   vatNumber: trimmed(40).default(''),
   phone: trimmed(40).default(''),

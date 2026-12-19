@@ -48,6 +48,7 @@ import {
   QR_LANGUAGES,
   deriveReference,
   formatReference,
+  hasZipAndCity,
   isQrIban,
   isSwissIban,
   type ReferenceType,
@@ -77,6 +78,7 @@ interface Preset {
   _id: string;
   name: string;
   iban: string;
+  creditor?: { address?: { zip?: string; city?: string } };
   currency: 'CHF' | 'EUR';
   qrLanguage: 'DE' | 'FR' | 'IT' | 'EN';
   referenceType: ReferenceType;
@@ -404,6 +406,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
   // The starter preset ships with a placeholder IBAN; nothing can be issued
   // until it's replaced with a real account.
   const ibanMissing = Boolean(activePreset && !isSwissIban(activePreset.iban));
+  const addressMissing = Boolean(activePreset && !hasZipAndCity(activePreset.creditor?.address));
 
   function applyPreset(preset: Preset, seedDates = false) {
     setForm((current) => ({
@@ -643,6 +646,15 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
           action={<Button href="/settings/presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
         >
           {t('invoiceEditor.ibanMissingTitle')}
+        </Alert>
+      )}
+
+      {addressMissing && (
+        <Alert
+          severity="warning"
+          action={<Button href="/settings/presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
+        >
+          {t('invoiceEditor.addressMissingTitle')}
         </Alert>
       )}
 
@@ -1372,7 +1384,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
             variant="contained"
             size="large"
             onClick={save}
-            disabled={busy || ibanMissing || Boolean(referenceError) || !form.debtor.name}
+            disabled={busy || ibanMissing || addressMissing || Boolean(referenceError) || !form.debtor.name}
           >
             {busy ? t('common.saving') : invoiceId ? t('invoiceEditor.saveChanges') : t('invoiceEditor.createInvoice')}
           </Button>

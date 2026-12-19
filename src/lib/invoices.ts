@@ -8,7 +8,7 @@ import {
   encryptDoc,
   getUserDek,
 } from './serverCrypto';
-import { deriveReference, isSwissIban, normalizeIban } from './qrbill';
+import { deriveReference, hasZipAndCity, isSwissIban, normalizeIban } from './qrbill';
 import { computeTotals } from './totals';
 import { renderInvoicePdf } from './pdf';
 import type { z } from 'zod';
@@ -42,6 +42,10 @@ export async function buildInvoiceDoc(
   const iban = normalizeIban(preset.iban);
   if (!isSwissIban(iban)) {
     throw new HttpError(400, 'This preset has no valid Swiss or Liechtenstein IBAN yet. Add your real IBAN under Settings > Presets.');
+  }
+
+  if (!hasZipAndCity(preset.creditor?.address)) {
+    throw new HttpError(400, 'This preset has no ZIP or city yet, and the QR-bill requires both. Add them under Settings > Presets.');
   }
 
   if (input.dueDate < input.issueDate) {

@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { SwissQRBill } from 'swissqrbill/pdf';
 import type { Data as QrBillData } from 'swissqrbill/types';
-import { formatIban, formatReference, type QrLanguage, type ReferenceType } from './qrbill';
+import { formatIban, formatReference, hasZipAndCity, type QrLanguage, type ReferenceType } from './qrbill';
 import { computeTotals, type InvoiceGroup } from './totals';
 import { labelsFor } from './pdfLabels';
 
@@ -381,15 +381,21 @@ function buildQrData(invoice: RenderableInvoice, amount: number): QrBillData {
       zip: invoice.creditor.address.zip ?? '',
     },
     currency: invoice.currency,
-    debtor: {
+  };
+
+  // The debtor is optional on the slip, but a partial one makes the whole code
+  // invalid. Without a ZIP and city it is left out, which prints the
+  // standard's blank "payable by" box instead.
+  if (hasZipAndCity(invoice.debtor.address)) {
+    data.debtor = {
       address: invoice.debtor.address.street ?? '',
       buildingNumber: invoice.debtor.address.buildingNumber ?? '',
       city: invoice.debtor.address.city ?? '',
       country: invoice.debtor.address.country || 'CH',
       name: invoice.debtor.name,
       zip: invoice.debtor.address.zip ?? '',
-    },
-  };
+    };
+  }
 
   if (invoice.referenceType !== 'NON' && invoice.reference) {
     data.reference = invoice.reference;

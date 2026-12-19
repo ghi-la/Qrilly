@@ -57,6 +57,14 @@ export function isQrIban(value: string): boolean {
   return Number.isInteger(iid) && iid >= 30000 && iid <= 31999;
 }
 
+/**
+ * The QR-bill's structured addresses must carry a postal code and a town;
+ * banking apps refuse to scan a slip where either is blank.
+ */
+export function hasZipAndCity(address?: { zip?: string; city?: string } | null): boolean {
+  return /^\d{4}$/.test(address?.zip?.trim() ?? '') && Boolean(address?.city?.trim());
+}
+
 /* ------------------------------------------------------------------- QRR */
 
 // Recursive mod-10 (DIN 66003 / Swiss "Modulo 10, rekursiv") carry table.

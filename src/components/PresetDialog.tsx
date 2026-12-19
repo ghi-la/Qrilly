@@ -34,6 +34,7 @@ import {
   CURRENCIES,
   QR_LANGUAGES,
   formatIban,
+  hasZipAndCity,
   isQrIban,
   isSwissIban,
   normalizeIban,
@@ -369,6 +370,7 @@ export default function PresetDialog({
                 value={form.creditor.address.zip}
                 onChange={(e) => updateAddress({ zip: digitsOnly(e.target.value, 4) })}
                 slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }}
+                required
                 fullWidth
               />
             </Grid>
@@ -377,6 +379,7 @@ export default function PresetDialog({
                 label={t('presetDialog.city')}
                 value={form.creditor.address.city}
                 onChange={(e) => updateAddress({ city: withoutDigits(e.target.value) })}
+                required
                 fullWidth
               />
             </Grid>
@@ -671,6 +674,7 @@ export default function PresetDialog({
             busy ||
             !form.name ||
             !form.creditor.name ||
+            !hasZipAndCity(form.creditor.address) ||
             !ibanValid ||
             !form.iban ||
             form.lineGroups.some((group) => !group.name.trim())

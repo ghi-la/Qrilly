@@ -3,6 +3,7 @@ import { HttpError, ok, requireOid, requireUser, route } from '@/lib/api';
 import { firstIssue, sendSchema } from '@/lib/schemas';
 import { emailEnabled, sendInvoiceEmail } from '@/lib/email';
 import { renderInvoice } from '@/lib/invoices';
+import { hasZipAndCity } from '@/lib/qrbill';
 import { rateLimit } from '@/lib/rateLimit';
 
 export const runtime = 'nodejs';
@@ -28,6 +29,16 @@ export const POST = route(async (req: Request, { params }: Ctx) => {
 
   const { pdf, invoice } = await renderInvoice(userId, id);
   if (invoice.status === 'canceled') throw new HttpError(409, 'A canceled invoice cannot be sent.');
+  // Invoices saved before the address was mandatory can still lack it, and
+  // their QR code would be refused by the client's bank.
+  if (!hasZipAndCity(invoice.creditor?.address)) {
+    throw new HttpError(
+      409,
+      invoice.status === 'draft'
+        ? 'Your ZIP or city is missing on this invoice, so its QR code cannot be paid. Complete the preset, then edit and save this draft.'
+        : 'Your ZIP or city is missing on this invoice, so its QR code cannot be paid. Complete the preset and issue a new invoice.',
+    );
+  }
   const preset = await Preset.findOne({ _id: invoice.presetId, userId }).lean();
 
   await sendInvoiceEmail({

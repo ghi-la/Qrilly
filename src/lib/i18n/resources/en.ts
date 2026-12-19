@@ -463,6 +463,7 @@ const en = {
     entriesMismatch: 'Selected entries must all share the same preset and client.',
     presetGone: 'That preset no longer exists.',
     ibanMissingTitle: 'This preset still has a placeholder IBAN. Add your real Swiss IBAN before creating invoices.',
+    addressMissingTitle: 'This preset has no ZIP or city. The QR-bill requires both, so add them before creating invoices.',
     ibanMissingAction: 'Open presets',
   },
   settings: {
