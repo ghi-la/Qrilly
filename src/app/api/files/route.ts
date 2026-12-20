@@ -1,11 +1,15 @@
 import { FileAsset } from '@/lib/models';
 import { purgeUnusedLogos } from '@/lib/files';
-import { HttpError, ok, requireUser, route } from '@/lib/api';
+import { HttpError, assertRoom, ok, readBody, requireUser, route, throttle } from '@/lib/api';
+import { MAX_LOGO_SIDE, inspectImage } from '@/lib/image';
 
 export const runtime = 'nodejs';
 
 const MAX_BYTES = 600 * 1024;
-const ALLOWED = ['image/png', 'image/jpeg', 'image/webp'];
+/** The file plus the multipart envelope around it. */
+const MAX_BODY_BYTES = MAX_BYTES + 16 * 1024;
+/** Uploads not saved into a preset linger for an hour; this is far above normal use. */
+const MAX_FILES = 30;
 
 /**
  * Logos are small, so they live in Mongo as base64 rather than pulling an
@@ -15,35 +19,44 @@ const ALLOWED = ['image/png', 'image/jpeg', 'image/webp'];
  */
 export const POST = route(async (req: Request) => {
   const userId = await requireUser();
-  const form = await req.formData();
+  await throttle(`upload:${userId}`, 30, 60 * 60_000);
+
+  const body = await readBody(req, MAX_BODY_BYTES);
+  const form = await new Response(new Uint8Array(body), {
+    headers: { 'Content-Type': req.headers.get('content-type') ?? '' },
+  })
+    .formData()
+    .catch(() => {
+      throw new HttpError(400, 'No file was uploaded.');
+    });
   const file = form.get('file');
 
   if (!(file instanceof File)) throw new HttpError(400, 'No file was uploaded.');
-  if (!ALLOWED.includes(file.type)) throw new HttpError(400, 'Logos must be PNG, JPEG or WebP.');
   if (file.size > MAX_BYTES) throw new HttpError(400, 'Logos must be smaller than 600 KB.');
 
   const buffer = Buffer.from(await file.arrayBuffer());
 
-  // Trusting the browser's Content-Type would let an arbitrary payload through
-  // under an image label, so the magic bytes are checked too.
-  if (!looksLikeImage(buffer)) throw new HttpError(400, 'That file is not a valid image.');
+  // The type comes from the bytes: trusting the browser's Content-Type would
+  // let an arbitrary payload through under an image label.
+  const image = inspectImage(buffer);
+  if ('problem' in image) {
+    throw new HttpError(
+      400,
+      image.problem === 'tooLarge'
+        ? `Logos can be at most ${MAX_LOGO_SIDE} x ${MAX_LOGO_SIDE} pixels.`
+        : 'Logos must be valid PNG, JPEG or WebP images.',
+    );
+  }
 
   await purgeUnusedLogos(userId);
+  await assertRoom(FileAsset, userId, MAX_FILES, 'uploaded logos');
   const asset = await FileAsset.create({
     userId,
     name: file.name.slice(0, 120),
-    mime: file.type,
+    mime: image.mime,
     size: file.size,
     data: buffer.toString('base64'),
   });
 
   return ok({ _id: String(asset._id), mime: asset.mime, size: asset.size }, 201);
 });
-
-function looksLikeImage(buffer: Buffer): boolean {
-  if (buffer.length < 12) return false;
-  const isPng = buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  const isWebp = buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP';
-  return isPng || isJpeg || isWebp;
-}

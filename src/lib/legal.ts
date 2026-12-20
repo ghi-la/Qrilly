@@ -6,12 +6,19 @@ export interface LegalSection {
   body: string[];
 }
 
-export const LEGAL_UPDATED = '2026-12-19';
+export const LEGAL_UPDATED = '2026-12-20';
 
 type Content = Record<LegalDoc, LegalSection[]>;
 
 const en: Content = {
   privacy: [
+    {
+      heading: 'A private instance',
+      body: [
+        'This is a private, invite-only instance of Qrilly. It is not offered to the public: accounts are only for people its operator knows personally and has invited.',
+        'The operator is the person who sent you your invitation, and is responsible for this instance. Contact them directly with any question, or to see, correct or delete your data.',
+      ],
+    },
     {
       heading: 'No privacy guarantee',
       body: [
@@ -21,16 +28,18 @@ const en: Content = {
     {
       heading: 'What is stored',
       body: [
+        'Invitation: the email address you were invited with, until you sign up or the invitation expires after 7 days.',
         'Account: your name, email address and a hashed password.',
         'Content you create: company presets (business name, address, IBAN, logo, numbering), clients, logged hours and, for 7 days, the invoices you generate, including the names, addresses and email addresses of the people you bill.',
         'Technical data: a session cookie that keeps you signed in, and your language and colour-mode choice kept in your browser. There are no advertising or analytics trackers.',
+        'To stop abuse, the app counts attempts such as sign-ins per IP address and email address. The counters hold only a scrambled (keyed hash) form of these and are deleted after at most about an hour. The hosting provider also processes your IP address to deliver the app.',
       ],
     },
     {
       heading: 'Where it is stored and who can see it',
       body: [
         'Everything is stored in a cloud database (MongoDB Atlas), not locally, and the app is run by other third-party providers (hosting and email delivery). Those providers, and whoever administers the database, can access what is stored there.',
-        'Only some data is encrypted: client and invoice personal details (names, emails, addresses, notes, line-item text). Everything else - your account name and email, your company presets including the IBAN, amounts, dates, invoice numbers, quantities and group names - is stored in plain, readable form, so the database administrator can see it. The encryption key is held by the service itself, so even encrypted data can be accessed by whoever controls it. Passwords are the only thing stored hashed.',
+        'Only some data is encrypted: client and invoice personal details (names, emails, addresses, notes, line-item text). Everything else - your account name and email, your company presets including the IBAN, amounts, dates, invoice numbers, quantities and group names - is stored in plain, readable form, so the database administrator can see it. The encryption key is held by the service itself, so even encrypted data can be accessed by whoever controls it. Passwords are stored hashed.',
         'Data may be processed on servers outside Switzerland.',
       ],
     },
@@ -43,7 +52,7 @@ const en: Content = {
     {
       heading: 'Your control',
       body: [
-        'You can download all your data and delete your account from Settings. Invoices, and the hours billed on them, are deleted automatically 7 days after the invoice is created; you can delete them sooner. Copies may remain for a limited time in the database provider’s backups. Qrilly is not an archive: download your invoices and keep your own records.',
+        'You can download all your data and delete your account from Settings. An account whose email address is never confirmed is deleted after 7 days. Invoices, and the hours billed on them, are deleted automatically 7 days after the invoice is created; you can delete them sooner. Copies may remain for a limited time in the database provider’s backups. Qrilly is not an archive: download your invoices and keep your own records.',
       ],
     },
     {
@@ -58,6 +67,7 @@ const en: Content = {
       heading: 'What Qrilly is',
       body: [
         'Qrilly is a free tool for generating Swiss QR-bill invoices. It does not archive them and does not send them for you. Using it is entirely optional and your own choice. By creating an account or using the service you accept these terms; if you do not accept them, please do not use it.',
+        'This instance is private. Accounts are by invitation only, and an invitation is personal: please do not pass it on.',
       ],
     },
     {
@@ -111,6 +121,13 @@ const en: Content = {
 const it: Content = {
   privacy: [
     {
+      heading: 'Un’istanza privata',
+      body: [
+        'Questa è un’istanza privata di Qrilly, accessibile solo su invito. Non è offerta al pubblico: gli account sono riservati a persone che il gestore conosce personalmente e ha invitato.',
+        'Il gestore è la persona che ti ha mandato l’invito ed è responsabile di questa istanza. Contattala direttamente per qualsiasi domanda o per consultare, correggere o eliminare i tuoi dati.',
+      ],
+    },
+    {
       heading: 'Nessuna garanzia di privacy',
       body: [
         'Qrilly è uno strumento amatoriale fornito così com’è. Lo sviluppatore non garantisce la privacy, la riservatezza, l’integrità o la disponibilità dei dati che inserisci e non si assume alcuna responsabilità al riguardo. Usalo solo se lo accetti.',
@@ -119,16 +136,18 @@ const it: Content = {
     {
       heading: 'Cosa viene salvato',
       body: [
+        'Invito: l’indirizzo email con cui sei stato invitato, finché non ti registri o l’invito scade dopo 7 giorni.',
         'Account: nome, indirizzo email e una password sotto forma di hash.',
         'Contenuti che crei: preset aziendali (nome dell’attività, indirizzo, IBAN, logo, numerazione), clienti, ore registrate e, per 7 giorni, le fatture che generi, compresi nomi, indirizzi ed email delle persone a cui fatturi.',
         'Dati tecnici: un cookie di sessione che ti mantiene connesso e la scelta di lingua e tema, salvate nel tuo browser. Non ci sono tracker pubblicitari o di analisi.',
+        'Per prevenire abusi, l’app conta i tentativi, ad esempio di accesso, per indirizzo IP e indirizzo email. I contatori ne contengono solo una forma irriconoscibile (hash con chiave) e vengono eliminati al massimo dopo circa un’ora. Anche il fornitore di hosting tratta il tuo indirizzo IP per fornire l’app.',
       ],
     },
     {
       heading: 'Dove sono salvati e chi può vederli',
       body: [
         'Tutto è salvato in un database cloud (MongoDB Atlas), non in locale, e l’app è gestita da altri fornitori terzi (hosting e invio email). Questi fornitori, e chi amministra il database, possono accedere a ciò che vi è salvato.',
-        'Solo alcuni dati sono cifrati: i dati personali di clienti e fatture (nomi, email, indirizzi, note, testo delle righe). Tutto il resto - nome ed email dell’account, preset aziendali compreso l’IBAN, importi, date, numeri di fattura, quantità e nomi dei gruppi - è salvato in chiaro, quindi l’amministratore del database può vederlo. La chiave di cifratura è custodita dal servizio stesso, quindi anche i dati cifrati sono accessibili a chi lo controlla. Le password sono l’unica cosa salvata con hash.',
+        'Solo alcuni dati sono cifrati: i dati personali di clienti e fatture (nomi, email, indirizzi, note, testo delle righe). Tutto il resto - nome ed email dell’account, preset aziendali compreso l’IBAN, importi, date, numeri di fattura, quantità e nomi dei gruppi - è salvato in chiaro, quindi l’amministratore del database può vederlo. La chiave di cifratura è custodita dal servizio stesso, quindi anche i dati cifrati sono accessibili a chi lo controlla. Le password sono salvate con hash.',
         'I dati possono essere trattati su server fuori dalla Svizzera.',
       ],
     },
@@ -141,7 +160,7 @@ const it: Content = {
     {
       heading: 'Il tuo controllo',
       body: [
-        'Puoi scaricare tutti i tuoi dati ed eliminare l’account da Impostazioni. Le fatture, e le ore che fatturano, vengono eliminate automaticamente 7 giorni dopo la creazione della fattura; puoi eliminarle anche prima. Alcune copie possono restare per un periodo limitato nei backup del fornitore del database. Qrilly non è un archivio: scarica le fatture e conserva i tuoi registri.',
+        'Puoi scaricare tutti i tuoi dati ed eliminare l’account da Impostazioni. Un account il cui indirizzo email non viene mai confermato viene eliminato dopo 7 giorni. Le fatture, e le ore che fatturano, vengono eliminate automaticamente 7 giorni dopo la creazione della fattura; puoi eliminarle anche prima. Alcune copie possono restare per un periodo limitato nei backup del fornitore del database. Qrilly non è un archivio: scarica le fatture e conserva i tuoi registri.',
       ],
     },
     {
@@ -156,6 +175,7 @@ const it: Content = {
       heading: 'Che cos’è Qrilly',
       body: [
         'Qrilly è uno strumento gratuito per generare fatture con polizza QR svizzera. Non le archivia e non le invia al posto tuo. Il suo uso è del tutto facoltativo e una tua scelta. Creando un account o usando il servizio accetti queste condizioni; se non le accetti, non usarlo.',
+        'Questa istanza è privata. Gli account sono solo su invito e l’invito è personale: non cederlo ad altri.',
       ],
     },
     {

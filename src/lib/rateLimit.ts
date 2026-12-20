@@ -1,35 +1,48 @@
+import crypto from 'node:crypto';
+import { connectDB } from './db';
+import { RateLimit } from './models';
+
 /**
- * Best-effort in-memory rate limiting for the unauthenticated endpoints
- * (sign-up, verification resend) and for invoice sending. Serverless
- * instances don't share memory, so this throttles per instance rather than
- * globally - enough to blunt a naive script, and the right shape to swap for
- * Upstash/Redis later without touching the call sites.
+ * Fixed-window rate limiting. The counters live in MongoDB because serverless
+ * instances don't share memory: an in-memory count resets with every new
+ * instance, which is exactly what a burst of guesses causes.
+ *
+ * Keys are HMACed, so the collection holds no readable IP or email address,
+ * and a TTL index drops each counter once its window is over.
  */
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<boolean> {
+  await connectDB();
+  const _id = crypto.createHmac('sha256', process.env.AUTH_SECRET ?? '').update(key).digest('hex');
 
-type Bucket = { count: number; resetAt: number };
+  const hit = async () => {
+    const now = new Date();
+    const open = { $gt: ['$expiresAt', now] };
+    // One atomic step: count within the open window, or start a new one.
+    const bucket = await RateLimit.collection.findOneAndUpdate(
+      { _id: _id as never },
+      [
+        {
+          $set: {
+            count: { $cond: [open, { $add: ['$count', 1] }, 1] },
+            expiresAt: { $cond: [open, '$expiresAt', new Date(now.getTime() + windowMs)] },
+          },
+        },
+      ],
+      { upsert: true, returnDocument: 'after' },
+    );
+    return (bucket?.count ?? 1) <= limit;
+  };
 
-const globalStore = global as unknown as { _rateLimit?: Map<string, Bucket> };
-const buckets: Map<string, Bucket> = globalStore._rateLimit ?? new Map();
-globalStore._rateLimit = buckets;
-
-export function rateLimit(key: string, limit: number, windowMs: number): boolean {
-  const now = Date.now();
-  const bucket = buckets.get(key);
-
-  if (!bucket || bucket.resetAt <= now) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    if (buckets.size > 5000) {
-      for (const [k, b] of buckets) if (b.resetAt <= now) buckets.delete(k);
-    }
-    return true;
+  try {
+    return await hit();
+  } catch (err) {
+    // Two first hits raced to insert the same counter; the loser counts again.
+    if ((err as { code?: number }).code === 11000) return hit();
+    throw err;
   }
-
-  if (bucket.count >= limit) return false;
-  bucket.count += 1;
-  return true;
 }
 
-/** Vercel sets x-forwarded-for; the first hop is the client. */
+/** Vercel overwrites x-forwarded-for, so the first hop is the real client. */
 export function clientIp(req: Request): string {
   const forwarded = req.headers.get('x-forwarded-for');
   if (forwarded) return forwarded.split(',')[0].trim();

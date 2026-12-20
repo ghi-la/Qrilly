@@ -1,11 +1,13 @@
 import { WorkEntry } from '@/lib/models';
-import { HttpError, ok, requireOids, requireUser, route } from '@/lib/api';
+import { assertRoom, ok, parseBody, requireOids, requireUser, route } from '@/lib/api';
 import { purgeExpired } from '@/lib/invoices';
 import { resolveWorkEntryFields } from '@/lib/entries';
-import { firstIssue, workEntrySchema } from '@/lib/schemas';
+import { workEntrySchema } from '@/lib/schemas';
 import { WORK_ENTRY_ENCRYPTED_PATHS, decryptDoc, encryptDoc, getUserDek } from '@/lib/serverCrypto';
 
 export const runtime = 'nodejs';
+
+const MAX_ENTRIES = 5000;
 
 export const GET = route(async (req: Request) => {
   const userId = await requireUser();
@@ -24,17 +26,17 @@ export const GET = route(async (req: Request) => {
   const docs = await WorkEntry.find(query).sort({ entryDate: -1, createdAt: -1 }).lean();
   const dek = await getUserDek(userId);
   const entries = await Promise.all(
-    docs.map((doc) => decryptDoc(dek, doc as Record<string, unknown>, WORK_ENTRY_ENCRYPTED_PATHS)),
+    docs.map((doc) => decryptDoc(dek, doc as unknown as Record<string, unknown>, WORK_ENTRY_ENCRYPTED_PATHS)),
   );
   return ok(entries);
 });
 
 export const POST = route(async (req: Request) => {
   const userId = await requireUser();
-  const parsed = workEntrySchema.safeParse(await req.json());
-  if (!parsed.success) throw new HttpError(400, firstIssue(parsed.error));
+  const input = await parseBody(req, workEntrySchema);
+  await assertRoom(WorkEntry, userId, MAX_ENTRIES, 'logged hours');
 
-  const fields = await resolveWorkEntryFields(userId, parsed.data);
+  const fields = await resolveWorkEntryFields(userId, input);
   const dek = await getUserDek(userId);
   const encrypted = await encryptDoc(dek, fields, WORK_ENTRY_ENCRYPTED_PATHS);
   const entry = await WorkEntry.create({ ...encrypted, userId, billed: false, invoiceId: null });

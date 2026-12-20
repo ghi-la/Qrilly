@@ -1,6 +1,6 @@
 import type { Types } from 'mongoose';
 import { HttpError } from './api';
-import { CompanyPreset, FileAsset, Invoice, WorkEntry, type InvoiceDoc } from './models';
+import { Client, CompanyPreset, FileAsset, Invoice, WorkEntry, type InvoiceDoc } from './models';
 import {
   INVOICE_ENCRYPTED_PATHS,
   decryptDoc,
@@ -12,7 +12,7 @@ import { INVOICE_TTL_DAYS } from './expiry';
 import { computeTotals } from './totals';
 import { renderInvoicePdf } from './pdf';
 import type { z } from 'zod';
-import type { invoiceSchema } from './schemas';
+import { MAX_AMOUNT, type invoiceSchema } from './schemas';
 
 type InvoiceInput = z.infer<typeof invoiceSchema>;
 
@@ -48,6 +48,10 @@ export async function buildInvoiceDoc(userId: Types.ObjectId, input: InvoiceInpu
     throw new HttpError(400, 'The due date cannot be before the invoice date.');
   }
 
+  // A client deleted since is simply no longer linked; the invoice carries its
+  // own copy of the details. Anyone else's id is dropped the same way.
+  const client = input.clientId ? await Client.exists({ _id: input.clientId, userId }) : null;
+
   const referenceType = input.referenceType ?? preset.referenceType;
   const allocated = input.number?.trim() ? null : await nextInvoiceNumber(userId, preset._id);
 
@@ -65,11 +69,14 @@ export async function buildInvoiceDoc(userId: Types.ObjectId, input: InvoiceInpu
       discountPercent: input.discountPercent,
       roundTo5Cents: input.roundTo5Cents,
     });
+    if (totals.total > MAX_AMOUNT) {
+      throw new HttpError(400, 'The total is more than a QR-bill can carry.');
+    }
 
     return {
       userId,
       presetId: preset._id,
-      clientId: input.clientId || null,
+      clientId: client?._id ?? null,
       number,
       issueDate: input.issueDate,
       dueDate: input.dueDate,
@@ -106,7 +113,7 @@ async function nextInvoiceNumber(userId: Types.ObjectId, presetId: unknown) {
   const preset = await CompanyPreset.findOneAndUpdate(
     { _id: presetId, userId },
     { $inc: { nextNumber: 1 } },
-    { new: false },
+    { returnDocument: 'before' },
   ).lean();
   if (!preset) throw new HttpError(404, 'That company preset no longer exists.');
   const seq = preset.nextNumber ?? 1;
@@ -145,7 +152,7 @@ export async function loadInvoice(
 ): Promise<InvoiceDoc> {
   const doc = await Invoice.findOne({ ...liveInvoices(userId), _id: invoiceId }).lean();
   if (!doc) throw new HttpError(404, INVOICE_GONE);
-  const [decrypted] = await decryptInvoices(userId, [doc as Record<string, unknown>]);
+  const [decrypted] = await decryptInvoices(userId, [doc as unknown as Record<string, unknown>]);
   return decrypted as unknown as InvoiceDoc;
 }
 

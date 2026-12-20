@@ -1,6 +1,6 @@
 import { CompanyPreset, Invoice, WorkEntry } from '@/lib/models';
-import { HttpError, ok, requireOid, requireUser, route } from '@/lib/api';
-import { companyPresetSchema, firstIssue } from '@/lib/schemas';
+import { HttpError, ok, parsePartialBody, requireOid, requireUser, route } from '@/lib/api';
+import { companyPresetSchema } from '@/lib/schemas';
 import { assertOwnLogo, purgeUnusedLogos } from '@/lib/files';
 import { liveInvoices } from '@/lib/invoices';
 import { isSwissIban, normalizeIban } from '@/lib/qrbill';
@@ -14,10 +14,7 @@ const NOT_FOUND = 'Company preset not found.';
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const userId = await requireUser();
   const id = requireOid((await params).id, 'company preset');
-  const parsed = companyPresetSchema.partial().safeParse(await req.json());
-  if (!parsed.success) throw new HttpError(400, firstIssue(parsed.error));
-
-  const data = { ...parsed.data };
+  const data = await parsePartialBody(req, companyPresetSchema);
   // The default only moves by choosing another one, never by leaving none.
   if (!data.isDefault) delete data.isDefault;
   if (data.iban !== undefined) {
@@ -26,7 +23,7 @@ export const PATCH = route(async (req: Request, { params }: Ctx) => {
   }
   if (data.logoFileId !== undefined) await assertOwnLogo(userId, data.logoFileId);
 
-  const preset = await CompanyPreset.findOneAndUpdate({ _id: id, userId }, { $set: data }, { new: true }).lean();
+  const preset = await CompanyPreset.findOneAndUpdate({ _id: id, userId }, { $set: data }, { returnDocument: 'after' }).lean();
   if (!preset) throw new HttpError(404, NOT_FOUND);
   if (data.isDefault) {
     await CompanyPreset.updateMany({ userId, _id: { $ne: id } }, { $set: { isDefault: false } });

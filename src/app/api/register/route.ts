@@ -1,78 +1,64 @@
 import bcrypt from 'bcryptjs';
-import { connectDB } from '@/lib/db';
-import { CompanyPreset, User } from '@/lib/models';
-import { HttpError, ok, route } from '@/lib/api';
-import { isDisposableEmail, isValidEmail, passwordProblem } from '@/lib/validation';
+import { after } from 'next/server';
+import { HttpError, ok, parseBody, route, throttle } from '@/lib/api';
+import { appUrl } from '@/lib/appUrl';
 import { sendVerificationEmail } from '@/lib/email';
-import { createVerificationToken, VERIFICATION_TOKEN_TTL_MS } from '@/lib/verification';
+import { findInvite } from '@/lib/invites';
+import { Invite, User } from '@/lib/models';
+import { clientIp } from '@/lib/rateLimit';
+import { registerSchema } from '@/lib/schemas';
 import { generateDekWrappedForNewUser } from '@/lib/serverCrypto';
-import { clientIp, rateLimit } from '@/lib/rateLimit';
+import { passwordProblem } from '@/lib/validation';
+import {
+  createVerificationToken,
+  UNVERIFIED_ACCOUNT_TTL_MS,
+  VERIFICATION_TOKEN_TTL_MS,
+} from '@/lib/verification';
 
 export const runtime = 'nodejs';
 
+const NOT_INVITED = 'This invitation is invalid, expired or already used. Ask for a new one.';
+
 export const POST = route(async (req: Request) => {
-  if (process.env.ALLOW_REGISTRATION === 'false') {
-    throw new HttpError(403, 'Registration is closed on this instance.');
-  }
-  if (!rateLimit(`register:${clientIp(req)}`, 5, 60 * 60_000)) {
-    throw new HttpError(429, 'Too many sign-up attempts. Try again later.');
-  }
+  await throttle(`register:${clientIp(req)}`, 10, 60 * 60_000);
+  const { token: inviteToken, name, password } = await parseBody(req, registerSchema);
 
-  const { name, email, password } = await req.json();
-  const cleanEmail = String(email ?? '')
-    .toLowerCase()
-    .trim();
-
-  if (!isValidEmail(cleanEmail)) throw new HttpError(400, 'Enter a valid email address.');
-  if (isDisposableEmail(cleanEmail)) {
-    throw new HttpError(
-      400,
-      'Temporary/disposable email addresses are not allowed. Please use a permanent email address.',
-    );
-  }
-  const problem = passwordProblem(String(password ?? ''));
+  const invite = await findInvite(inviteToken);
+  if (!invite) throw new HttpError(403, NOT_INVITED);
+  const problem = passwordProblem(password);
   if (problem) throw new HttpError(400, problem);
 
-  await connectDB();
-  if (await User.findOne({ email: cleanEmail })) {
-    throw new HttpError(409, 'That email is already registered. Sign in instead.');
-  }
-
+  // The address comes from the invitation, never from the request.
+  const { email } = invite;
+  const verifyUrl = appUrl('/verify-email', req);
   const { token, tokenHash } = createVerificationToken();
-  const { encDekMaster, encDekMasterIv } = await generateDekWrappedForNewUser();
-
-  const user = await User.create({
-    name: String(name ?? '').trim() || cleanEmail.split('@')[0],
-    email: cleanEmail,
-    passwordHash: await bcrypt.hash(String(password), 10),
-    encDekMaster,
-    encDekMasterIv,
-    emailVerified: false,
-    emailVerificationTokenHash: tokenHash,
-    emailVerificationExpires: new Date(Date.now() + VERIFICATION_TOKEN_TTL_MS),
-    emailVerificationSentAt: new Date(),
-  });
-
-  // The one company preset every account starts with; more are added in Settings.
-  await CompanyPreset.create({
-    userId: user._id,
-    name: 'My company',
-    isDefault: true,
-    creditor: { name: user.name, email: cleanEmail, address: { country: 'CH' } },
-    iban: 'CH0000000000000000000',
-    invoicePrefix: `${new Date().getFullYear()}-`,
-  });
-
-  // The account (and its token) already exist at this point regardless of
-  // whether the email goes out, so a delivery failure shouldn't turn into a
-  // dead end where the user can't register OR resend. Log it and let them
-  // retry from the "check your email" screen instead.
-  const verifyUrl = new URL(`/verify-email?token=${token}`, req.url).toString();
+  const now = Date.now();
   try {
-    await sendVerificationEmail(cleanEmail, user.name ?? '', verifyUrl);
+    await User.create({
+      name: name || email.split('@')[0],
+      email,
+      passwordHash: await bcrypt.hash(password, 10),
+      ...(await generateDekWrappedForNewUser()),
+      emailVerified: false,
+      emailVerificationTokenHash: tokenHash,
+      emailVerificationExpires: new Date(now + VERIFICATION_TOKEN_TTL_MS),
+      emailVerificationSentAt: new Date(now),
+      unverifiedUntil: new Date(now + UNVERIFIED_ACCOUNT_TTL_MS),
+    });
   } catch (err) {
-    console.error('[register] Verification email failed to send:', err);
+    // The link was used twice at once; the unique index on email let one through.
+    if ((err as { code?: number }).code === 11000) throw new HttpError(403, NOT_INVITED);
+    throw err;
   }
+  await Invite.deleteOne({ _id: invite._id });
 
-  return ok({ id: String(user._id), requiresVerification: true }, 201);
+  // The link may have been passed on, so the inbox still has to be confirmed.
+  // The account exists whether or not this email goes out; the sign-in page
+  // offers to send it again.
+  after(() =>
+    sendVerificationEmail(email, `${verifyUrl}?token=${token}`).catch((err) =>
+      console.error('[register] Verification email failed to send:', err),
+    ),
+  );
+  return ok({ requiresVerification: true }, 201);
 });

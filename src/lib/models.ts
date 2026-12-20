@@ -41,6 +41,8 @@ export interface UserDoc {
   passwordResetSentAt?: Date;
   /** Bumped on a password change; sessions issued under an older value are void. */
   tokenVersion?: number;
+  /** Set until the address is confirmed; an account that never is gets deleted then. */
+  unverifiedUntil?: Date;
   locale?: string;
   /** App-wide language; also the default language for newly created presets. */
   language: QrLanguage;
@@ -142,6 +144,20 @@ export interface WorkEntryDoc {
   encVersion: number;
 }
 
+/** Permission for one address to sign up, deleted once used or expired. */
+export interface InviteDoc {
+  email: string;
+  tokenHash: string;
+  expiresAt: Date;
+}
+
+/** One throttling counter; `_id` is a keyed hash, never a readable IP or address. */
+export interface RateLimitDoc {
+  _id: string;
+  count: number;
+  expiresAt: Date;
+}
+
 /* ---------------------------------------------------------------- schemas */
 
 const AddressSchema = new Schema<Address>(
@@ -213,11 +229,18 @@ const UserSchema = new Schema<UserDoc>(
     passwordResetExpires: Date,
     passwordResetSentAt: Date,
     tokenVersion: { type: Number, default: 0 },
+    unverifiedUntil: Date,
 
     locale: { type: String, default: 'en-CH' },
     language: { type: String, enum: ['DE', 'FR', 'IT', 'EN'], default: 'EN' },
   },
   { timestamps: true },
+);
+
+// An unconfirmed account may belong to nobody who can use it, so it isn't kept. The filter makes sure a confirmed one can never be caught by this.
+UserSchema.index(
+  { unverifiedUntil: 1 },
+  { expireAfterSeconds: 0, partialFilterExpression: { emailVerified: false } },
 );
 
 /**
@@ -362,6 +385,20 @@ WorkEntrySchema.index({ userId: 1, presetId: 1, clientId: 1, billed: 1 });
 // Unbilled hours have no date here, and a TTL index ignores those.
 WorkEntrySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
+const InviteSchema = new Schema<InviteDoc>({
+  email: { type: String, required: true, unique: true },
+  tokenHash: { type: String, required: true, index: true },
+  expiresAt: { type: Date, required: true },
+});
+InviteSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+const RateLimitSchema = new Schema<RateLimitDoc>({
+  _id: { type: String, required: true },
+  count: { type: Number, required: true },
+  expiresAt: { type: Date, required: true },
+});
+RateLimitSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
 // `models.X ??` keeps hot reload from redefining a model that already exists.
 export const User = (models.User as mongoose.Model<UserDoc>) ?? model<UserDoc>('User', UserSchema);
 export const FileAsset =
@@ -377,5 +414,11 @@ export const Invoice =
 export const WorkEntry =
   (models.WorkEntry as mongoose.Model<WorkEntryDoc>) ??
   model<WorkEntryDoc>('WorkEntry', WorkEntrySchema);
+
+export const Invite =
+  (models.Invite as mongoose.Model<InviteDoc>) ?? model<InviteDoc>('Invite', InviteSchema);
+export const RateLimit =
+  (models.RateLimit as mongoose.Model<RateLimitDoc>) ??
+  model<RateLimitDoc>('RateLimit', RateLimitSchema);
 
 export type { Currency, QrLanguage, ReferenceType };

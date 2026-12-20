@@ -6,6 +6,13 @@ import { User } from './models';
 import { authConfig } from './auth.config';
 import { clientIp, rateLimit } from './rateLimit';
 
+/**
+ * A real hash of a discarded random password. It has to be well-formed: bcrypt
+ * rejects anything else without doing the work, and the instant answer gives
+ * away that the address has no account.
+ */
+const DUMMY_HASH = '$2a$10$6iTkcL8LMP1lM7KKx6JWReyyhqC/cn2CbQK8mkBWXtoOZCvB0PGYO';
+
 /** Thrown by `authorize` so the client can tell this apart from a wrong password. */
 class EmailNotVerifiedSignin extends CredentialsSignin {
   code = 'email-not-verified';
@@ -45,15 +52,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Throttled on both axes: one address can't be brute-forced from many
         // IPs, and one IP can't spray many addresses.
         const ip = clientIp(request as Request);
-        if (!rateLimit(`login:ip:${ip}`, 20, 15 * 60_000)) throw new TooManyAttemptsSignin();
-        if (!rateLimit(`login:email:${email}`, 10, 15 * 60_000)) throw new TooManyAttemptsSignin();
+        if (!(await rateLimit(`login:ip:${ip}`, 20, 15 * 60_000))) throw new TooManyAttemptsSignin();
+        if (!(await rateLimit(`login:email:${email}`, 10, 15 * 60_000))) throw new TooManyAttemptsSignin();
 
         await connectDB();
         const user = await User.findOne({ email });
         if (!user) {
           // Compare against a dummy hash anyway so a missing account and a
           // wrong password take the same time to answer.
-          await bcrypt.compare(password, '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvalidin');
+          await bcrypt.compare(password, DUMMY_HASH);
           return null;
         }
 

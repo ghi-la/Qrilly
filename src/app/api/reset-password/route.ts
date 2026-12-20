@@ -1,37 +1,32 @@
 import bcrypt from 'bcryptjs';
-import { connectDB } from '@/lib/db';
+import { CONFIRMED, ensureFirstPreset } from '@/lib/accounts';
+import { HttpError, ok, parseBody, route, throttle } from '@/lib/api';
 import { User } from '@/lib/models';
-import { HttpError, ok, route } from '@/lib/api';
-import { clientIp, rateLimit } from '@/lib/rateLimit';
+import { clientIp } from '@/lib/rateLimit';
+import { resetPasswordSchema } from '@/lib/schemas';
 import { passwordProblem } from '@/lib/validation';
 import { hashVerificationToken } from '@/lib/verification';
 
 export const runtime = 'nodejs';
 
 export const POST = route(async (req: Request) => {
-  if (!rateLimit(`reset:${clientIp(req)}`, 10, 60 * 60_000)) {
-    throw new HttpError(429, 'Too many attempts. Try again later.');
-  }
-
-  const { token, password } = await req.json();
-  const raw = String(token ?? '').trim();
-  if (!raw) throw new HttpError(400, 'That link is missing its token.');
-  const problem = passwordProblem(String(password ?? ''));
+  await throttle(`reset:${clientIp(req)}`, 10, 60 * 60_000);
+  const { token, password } = await parseBody(req, resetPasswordSchema);
+  const problem = passwordProblem(password);
   if (problem) throw new HttpError(400, problem);
 
-  await connectDB();
-  const user = await User.findOne({ passwordResetTokenHash: hashVerificationToken(raw) });
-  if (!user || !user.passwordResetExpires || user.passwordResetExpires < new Date()) {
-    throw new HttpError(400, 'That reset link is invalid or has expired. Request a new one.');
-  }
+  // Finding and consuming the token is one step, so a link can't be used twice.
+  // Following one that reached this inbox also proves the address is theirs.
+  const user = await User.findOneAndUpdate(
+    { passwordResetTokenHash: hashVerificationToken(token), passwordResetExpires: { $gt: new Date() } },
+    {
+      $set: { ...CONFIRMED.$set, passwordHash: await bcrypt.hash(password, 10) },
+      $unset: { ...CONFIRMED.$unset, passwordResetTokenHash: 1, passwordResetExpires: 1 },
+      $inc: { tokenVersion: 1 },
+    },
+  ).select({ name: 1, email: 1 });
+  if (!user) throw new HttpError(400, 'That reset link is invalid or has expired. Request a new one.');
 
-  user.passwordHash = await bcrypt.hash(String(password), 10);
-  user.tokenVersion = (user.tokenVersion ?? 0) + 1;
-  user.passwordResetTokenHash = undefined;
-  user.passwordResetExpires = undefined;
-  // Following a link that reached this inbox also proves the address is theirs.
-  user.emailVerified = true;
-  await user.save();
-
+  await ensureFirstPreset(user);
   return ok({ reset: true });
 });

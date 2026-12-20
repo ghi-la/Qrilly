@@ -1,7 +1,7 @@
 import { CompanyPreset } from '@/lib/models';
-import { HttpError, ok, requireUser, route } from '@/lib/api';
+import { HttpError, ok, parseBody, requireUser, route } from '@/lib/api';
 import { MAX_COMPANY_PRESETS } from '@/lib/companyPresets';
-import { companyPresetSchema, firstIssue } from '@/lib/schemas';
+import { companyPresetSchema } from '@/lib/schemas';
 import { assertOwnLogo, purgeUnusedLogos } from '@/lib/files';
 import { isSwissIban, normalizeIban } from '@/lib/qrbill';
 
@@ -17,10 +17,7 @@ export const GET = route(async () => {
 
 export const POST = route(async (req: Request) => {
   const userId = await requireUser();
-  const parsed = companyPresetSchema.safeParse(await req.json());
-  if (!parsed.success) throw new HttpError(400, firstIssue(parsed.error));
-
-  const data = parsed.data;
+  const data = await parseBody(req, companyPresetSchema);
   const iban = normalizeIban(data.iban);
   if (!isSwissIban(iban)) throw new HttpError(400, 'Enter a valid Swiss or Liechtenstein IBAN.');
 

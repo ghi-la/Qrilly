@@ -1,21 +1,23 @@
 import { Invoice, WorkEntry } from '@/lib/models';
-import { HttpError, ok, requireOids, requireUser, route } from '@/lib/api';
-import { firstIssue, invoiceSchema } from '@/lib/schemas';
+import { HttpError, assertRoom, ok, parseBody, requireOids, requireUser, route } from '@/lib/api';
+import { invoiceSchema } from '@/lib/schemas';
 import { INVOICE_TTL_MS } from '@/lib/expiry';
 import { buildInvoiceDoc, decryptInvoices, encryptInvoice, liveInvoices, purgeExpired } from '@/lib/invoices';
 
 export const runtime = 'nodejs';
 
+const MAX_INVOICES = 500;
+
 export const GET = route(async (req: Request) => {
   const userId = await requireUser();
   const url = new URL(req.url);
   const search = (url.searchParams.get('q') ?? '').trim().toLowerCase();
-  const limit = Math.min(Number(url.searchParams.get('limit')) || 200, 500);
+  const limit = Math.min(Math.max(Math.trunc(Number(url.searchParams.get('limit'))) || 200, 1), MAX_INVOICES);
 
   await purgeExpired(userId);
 
   const docs = await Invoice.find(liveInvoices(userId)).sort({ createdAt: -1 }).limit(limit).lean();
-  const invoices = await decryptInvoices(userId, docs as Record<string, unknown>[]);
+  const invoices = await decryptInvoices(userId, docs as unknown as Record<string, unknown>[]);
 
   // Debtor names are ciphertext at rest, so the text search runs after
   // decryption rather than as a Mongo query.
@@ -41,12 +43,12 @@ export const GET = route(async (req: Request) => {
 
 export const POST = route(async (req: Request) => {
   const userId = await requireUser();
-  const parsed = invoiceSchema.safeParse(await req.json());
-  if (!parsed.success) throw new HttpError(400, firstIssue(parsed.error));
+  const input = await parseBody(req, invoiceSchema);
+  await assertRoom(Invoice, userId, MAX_INVOICES, 'invoices');
 
   // Checked before anything is created, so a bad selection never burns an
   // invoice number or leaves a half-made invoice behind.
-  const sourceIds = [...new Set(parsed.data.sourceEntryIds ?? [])];
+  const sourceIds = [...new Set(input.sourceEntryIds ?? [])];
   const entryIds = requireOids(sourceIds, 'entry');
   if (entryIds.length > 0) {
     const sources = await WorkEntry.find({ _id: { $in: entryIds }, userId, billed: false })
@@ -59,7 +61,7 @@ export const POST = route(async (req: Request) => {
     const sameBatch = sources.every(
       (e) => String(e.presetId) === String(first.presetId) && String(e.clientId) === String(first.clientId),
     );
-    if (!sameBatch || String(first.presetId) !== parsed.data.presetId) {
+    if (!sameBatch || String(first.presetId) !== input.presetId) {
       throw new HttpError(400, 'Hours from different clients or company presets cannot be billed on one invoice.');
     }
   }
@@ -67,7 +69,7 @@ export const POST = route(async (req: Request) => {
   // Expired invoices must not hold on to a number the user wants to reuse.
   await purgeExpired(userId);
 
-  const doc = { ...(await buildInvoiceDoc(userId, parsed.data)), expiresAt: new Date(Date.now() + INVOICE_TTL_MS) };
+  const doc = { ...(await buildInvoiceDoc(userId, input)), expiresAt: new Date(Date.now() + INVOICE_TTL_MS) };
   const encrypted = await encryptInvoice(userId, doc);
   const created = await Invoice.create(encrypted);
 

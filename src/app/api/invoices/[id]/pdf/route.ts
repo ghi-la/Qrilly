@@ -1,4 +1,4 @@
-import { ok, requireOid, requireUser, route } from '@/lib/api';
+import { ok, requireOid, requireUser, route, throttle } from '@/lib/api';
 import { renderInvoice } from '@/lib/invoices';
 
 export const runtime = 'nodejs';
@@ -10,6 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 export const GET = route(async (req: Request, { params }: Ctx) => {
   const userId = await requireUser();
+  await throttle(`pdf:${userId}`, 60, 5 * 60_000);
   const id = requireOid((await params).id, 'invoice');
   const { pdf, invoice } = await renderInvoice(userId, id);
 
@@ -20,7 +21,6 @@ export const GET = route(async (req: Request, { params }: Ctx) => {
     headers: {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename}"`,
-      'Cache-Control': 'no-store',
     },
   });
 });

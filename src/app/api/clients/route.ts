@@ -1,16 +1,18 @@
 import { Client } from '@/lib/models';
-import { HttpError, ok, requireUser, route } from '@/lib/api';
-import { clientSchema, firstIssue } from '@/lib/schemas';
+import { assertRoom, ok, parseBody, requireUser, route } from '@/lib/api';
+import { clientSchema } from '@/lib/schemas';
 import { CLIENT_ENCRYPTED_PATHS, decryptDoc, encryptDoc, getUserDek } from '@/lib/serverCrypto';
 
 export const runtime = 'nodejs';
+
+const MAX_CLIENTS = 1000;
 
 export const GET = route(async () => {
   const userId = await requireUser();
   const docs = await Client.find({ userId }).sort({ updatedAt: -1 }).lean();
   const dek = await getUserDek(userId);
   const clients = await Promise.all(
-    docs.map((doc) => decryptDoc(dek, doc as Record<string, unknown>, CLIENT_ENCRYPTED_PATHS)),
+    docs.map((doc) => decryptDoc(dek, doc as unknown as Record<string, unknown>, CLIENT_ENCRYPTED_PATHS)),
   );
   // Names only become sortable once they're back in plaintext.
   clients.sort((a, b) => String(a.name ?? '').localeCompare(String(b.name ?? '')));
@@ -19,11 +21,11 @@ export const GET = route(async () => {
 
 export const POST = route(async (req: Request) => {
   const userId = await requireUser();
-  const parsed = clientSchema.safeParse(await req.json());
-  if (!parsed.success) throw new HttpError(400, firstIssue(parsed.error));
+  const input = await parseBody(req, clientSchema);
+  await assertRoom(Client, userId, MAX_CLIENTS, 'clients');
 
   const dek = await getUserDek(userId);
-  const encrypted = await encryptDoc(dek, parsed.data, CLIENT_ENCRYPTED_PATHS);
+  const encrypted = await encryptDoc(dek, input, CLIENT_ENCRYPTED_PATHS);
   const client = await Client.create({ ...encrypted, userId });
-  return ok({ ...parsed.data, _id: String(client._id) }, 201);
+  return ok({ ...input, _id: String(client._id) }, 201);
 });

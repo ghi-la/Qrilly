@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "invite": "node --env-file=.env.local scripts/create-invite.mjs",
     "wipe": "node --env-file=.env.local scripts/wipe-data.mjs"
   },
   "dependencies": {
@@ -17,9 +18,8 @@
     "@mui/material-nextjs": "^6.1.9",
     "bcryptjs": "^2.4.3",
     "dayjs": "^1.11.13",
-    "disposable-email-domains": "^1.0.62",
     "i18next": "^26.4.1",
-    "mongoose": "^8.9.0",
+    "mongoose": "^9.13.6",
     "next": "^15.1.0",
     "next-auth": "^5.0.0-beta.25",
     "pdfkit": "^0.15.1",
@@ -29,7 +29,7 @@
     "resend": "^6.1.0",
     "swissqrbill": "^4.2.0",
     "swr": "^2.2.5",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

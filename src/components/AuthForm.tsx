@@ -23,14 +23,15 @@ import { Trans, useTranslation } from 'react-i18next';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import LegalLinks from '@/components/LegalLinks';
 
-type Mode = 'login' | 'register';
+/** Registering takes an invitation, which also fixes the email address. */
+type Props = { mode: 'login'; invite?: never } | { mode: 'register'; invite: { token: string; email: string } };
 
-export default function AuthForm({ mode }: { mode: Mode }) {
+export default function AuthForm({ mode, invite }: Props) {
   const { t } = useTranslation();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(invite?.email ?? '');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +66,7 @@ export default function AuthForm({ mode }: { mode: Mode }) {
         const res = await fetch('/api/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, email, password }),
+          body: JSON.stringify({ token: invite?.token, name, password }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error ?? t('auth.registrationFailed'));
@@ -132,6 +133,8 @@ export default function AuthForm({ mode }: { mode: Mode }) {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
+                slotProps={{ htmlInput: { readOnly: isRegister } }}
+                helperText={isRegister ? t('auth.invitedEmailHelper') : undefined}
                 required
                 fullWidth
               />
@@ -189,12 +192,7 @@ export default function AuthForm({ mode }: { mode: Mode }) {
                     </MuiLink>
                   </>
                 ) : (
-                  <>
-                    {t('auth.noAccountYet')}{' '}
-                    <MuiLink component={Link} href="/register">
-                      {t('auth.createOne')}
-                    </MuiLink>
-                  </>
+                  t('auth.inviteOnlyBody')
                 )}
               </Typography>
             </Stack>

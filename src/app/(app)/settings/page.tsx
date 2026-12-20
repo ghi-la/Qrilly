@@ -27,6 +27,7 @@ import { fetcher, send } from '@/lib/client';
 import { isSupportedLanguage, switchLanguage } from '@/lib/i18n';
 import { QR_LANGUAGES, type QrLanguage } from '@/lib/qrbill';
 import CompanyPresets from '@/components/CompanyPresets';
+import Invites from '@/components/Invites';
 import LegalLinks from '@/components/LegalLinks';
 import { ErrorNote, Loading, PageHeader } from '@/components/ui';
 
@@ -39,7 +40,7 @@ const LANGUAGE_NAMES: Record<QrLanguage, string> = {
 
 export default function SettingsPage() {
   const { t } = useTranslation();
-  const { data, isLoading, mutate } = useSWR<{ language: QrLanguage }>('/api/settings', fetcher);
+  const { data, isLoading, mutate } = useSWR<{ language: QrLanguage; isAdmin: boolean }>('/api/settings', fetcher);
   const [language, setLanguage] = useState<QrLanguage>('EN');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -154,6 +155,8 @@ export default function SettingsPage() {
       )}
 
       <CompanyPresets />
+
+      {data?.isAdmin && <Invites />}
 
       <Card sx={{ mt: 3 }}>
         <CardContent>

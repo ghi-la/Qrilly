@@ -1,6 +1,6 @@
 import { Client, WorkEntry } from '@/lib/models';
-import { HttpError, ok, requireOid, requireUser, route } from '@/lib/api';
-import { clientSchema, firstIssue } from '@/lib/schemas';
+import { HttpError, ok, parseBody, requireOid, requireUser, route } from '@/lib/api';
+import { clientSchema } from '@/lib/schemas';
 import { CLIENT_ENCRYPTED_PATHS, decryptDoc, encryptDoc, getUserDek } from '@/lib/serverCrypto';
 
 export const runtime = 'nodejs';
@@ -13,20 +13,19 @@ export const GET = route(async (_req: Request, { params }: Ctx) => {
   const doc = await Client.findOne({ _id: id, userId }).lean();
   if (!doc) throw new HttpError(404, 'Client not found.');
   const dek = await getUserDek(userId);
-  return ok(await decryptDoc(dek, doc as Record<string, unknown>, CLIENT_ENCRYPTED_PATHS));
+  return ok(await decryptDoc(dek, doc as unknown as Record<string, unknown>, CLIENT_ENCRYPTED_PATHS));
 });
 
 export const PATCH = route(async (req: Request, { params }: Ctx) => {
   const userId = await requireUser();
   const id = requireOid((await params).id, 'client');
-  const parsed = clientSchema.safeParse(await req.json());
-  if (!parsed.success) throw new HttpError(400, firstIssue(parsed.error));
+  const input = await parseBody(req, clientSchema);
 
   const dek = await getUserDek(userId);
-  const encrypted = await encryptDoc(dek, parsed.data, CLIENT_ENCRYPTED_PATHS);
-  const updated = await Client.findOneAndUpdate({ _id: id, userId }, { $set: encrypted }, { new: true });
+  const encrypted = await encryptDoc(dek, input, CLIENT_ENCRYPTED_PATHS);
+  const updated = await Client.findOneAndUpdate({ _id: id, userId }, { $set: encrypted }, { returnDocument: 'after' });
   if (!updated) throw new HttpError(404, 'Client not found.');
-  return ok({ ...parsed.data, _id: String(updated._id) });
+  return ok({ ...input, _id: String(updated._id) });
 });
 
 export const DELETE = route(async (_req: Request, { params }: Ctx) => {

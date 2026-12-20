@@ -1,21 +1,19 @@
 import bcrypt from 'bcryptjs';
 import { Client, CompanyPreset, FileAsset, Invoice, User, WorkEntry } from '@/lib/models';
-import { HttpError, ok, requireUser, route } from '@/lib/api';
-import { rateLimit } from '@/lib/rateLimit';
+import { HttpError, ok, parseBody, requireUser, route, throttle } from '@/lib/api';
+import { deleteAccountSchema } from '@/lib/schemas';
 
 export const runtime = 'nodejs';
 
 /** Permanently removes the account and everything stored under it. */
 export const DELETE = route(async (req: Request) => {
   const userId = await requireUser();
-  if (!rateLimit(`delete-account:${userId}`, 5, 15 * 60_000)) {
-    throw new HttpError(429, 'Too many attempts. Try again later.');
-  }
+  await throttle(`delete-account:${userId}`, 5, 15 * 60_000);
 
-  const { password } = await req.json();
+  const { password } = await parseBody(req, deleteAccountSchema);
   const user = await User.findById(userId);
   if (!user) throw new HttpError(404, 'User not found.');
-  if (!(await bcrypt.compare(String(password ?? ''), user.passwordHash))) {
+  if (!(await bcrypt.compare(password, user.passwordHash))) {
     throw new HttpError(400, 'That password is not right.');
   }
 

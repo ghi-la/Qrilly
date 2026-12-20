@@ -1,21 +1,25 @@
-// DESTRUCTIVE. Deletes every user not listed in KEEP_EMAILS, and ALL content
+// DESTRUCTIVE. Deletes every user except the admin's, and ALL content
 // (company presets, clients, invoices, work entries, logos) of every user - including
 // the kept ones. Only the kept user documents themselves survive.
 //
 //   npm run wipe             dry run: only prints what would be deleted
 //   npm run wipe -- --apply  actually deletes
+//
+// ADMIN_EMAIL is always kept; KEEP_EMAILS (comma-separated) can name others. Both
+// are read from .env.local.
 import mongoose from 'mongoose';
 
 // Accounts that are NOT deleted (compared lowercase).
-const KEEP_EMAILS = ['matteo.ghilardini@gmail.com'];
+const { ADMIN_EMAIL, KEEP_EMAILS = '' } = process.env;
+if (!ADMIN_EMAIL?.trim()) throw new Error('ADMIN_EMAIL is not set, so your own account would be deleted.');
 
 // Collections holding user content; all of them are emptied.
-const CONTENT_COLLECTIONS = ['companypresets', 'clients', 'invoices', 'workentries', 'fileassets'];
+const CONTENT_COLLECTIONS = ['companypresets', 'clients', 'invoices', 'workentries', 'fileassets', 'invites'];
 
 const uri = process.env.MONGODB_URI;
 if (!uri) throw new Error('MONGODB_URI is not set (run through the npm script so .env.local is loaded).');
 const apply = process.argv.includes('--apply');
-const keep = KEEP_EMAILS.map((email) => email.toLowerCase().trim());
+const keep = [ADMIN_EMAIL, ...KEEP_EMAILS.split(',')].map((email) => email.toLowerCase().trim()).filter(Boolean);
 
 await mongoose.connect(uri);
 const db = mongoose.connection.db;

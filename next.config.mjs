@@ -1,22 +1,12 @@
 /** @type {import('next').NextConfig} */
 
-// Nothing loads remote scripts or styles, so the policy can stay tight.
-// 'unsafe-inline' on styles is required by Emotion (MUI's style engine).
-const csp = [
-  "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'" + (process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''),
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  'upgrade-insecure-requests',
-].join('; ');
+// Pages get their policy from src/middleware.ts, which adds a nonce per request.
+// API responses are data and files, so nothing in them may run at all.
+const apiCsp = ["default-src 'self'", "script-src 'none'", "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; ');
 
 const nextConfig = {
+  poweredByHeader: false,
+
   // These pull in native/dynamic file access (fonts, TLS) that the bundler
   // must not try to inline.
   serverExternalPackages: ['mongoose', 'bcryptjs', 'pdfkit', 'swissqrbill'],
@@ -33,7 +23,6 @@ const nextConfig = {
       {
         source: '/:path*',
         headers: [
-          { key: 'Content-Security-Policy', value: csp },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -41,6 +30,7 @@ const nextConfig = {
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
         ],
       },
+      { source: '/api/:path*', headers: [{ key: 'Content-Security-Policy', value: apiCsp }] },
     ];
   },
 };

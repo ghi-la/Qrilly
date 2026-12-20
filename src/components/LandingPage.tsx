@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import LegalLinks from '@/components/LegalLinks';
 
-export default function LandingPage({ registrationOpen }: { registrationOpen: boolean }) {
+export default function LandingPage() {
   const { t } = useTranslation();
 
   const FEATURES = [
@@ -55,15 +55,13 @@ export default function LandingPage({ registrationOpen }: { registrationOpen: bo
         </Typography>
 
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 4 }}>
-          {registrationOpen && (
-            <Button component={Link} href="/register" variant="contained" size="large">
-              {t('landing.createAccount')}
-            </Button>
-          )}
-          <Button component={Link} href="/login" variant="outlined" size="large">
+          <Button component={Link} href="/login" variant="contained" size="large">
             {t('landing.signIn')}
           </Button>
         </Stack>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+          {t('auth.inviteOnlyBody')}
+        </Typography>
 
         <Stack spacing={2} sx={{ mt: { xs: 6, md: 10 } }}>
           {FEATURES.map((feature) => (

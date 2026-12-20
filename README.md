@@ -28,7 +28,7 @@ Copy the connection string into `MONGODB_URI` and **add the database name after
 the host** — without it Atlas silently uses `test`:
 
 ```
-mongodb+srv://USER:PASSWORD@cluster-ghila.zrsoj.mongodb.net/qrilly?retryWrites=true&w=majority&appName=Cluster-Ghila
+mongodb+srv://USER:PASSWORD@CLUSTER.mongodb.net/qrilly?retryWrites=true&w=majority
 ```
 
 Indexes (including the unique one on invoice numbers per user) are created by
@@ -52,8 +52,9 @@ Used only for the sign-up confirmation and password reset links.
 Sign up at [resend.com](https://resend.com) (free tier: 100 emails/day, no card),
 add and verify your sending domain, then set `RESEND_API_KEY` and `EMAIL_FROM`.
 
-Without a key: registration still works and the confirmation link is logged to
-the server console, which is fine locally.
+Without a key, development logs the link to the server console. Production sends
+nothing and logs an error instead: the links sign people in, so they must not
+end up in logs.
 
 ### 5. Run
 
@@ -61,8 +62,15 @@ the server console, which is fine locally.
 npm run dev
 ```
 
-Register, click the link in your inbox (or copy it from the console), sign in.
-Your company preset is created for you — open **Settings** and put your real IBAN
+There is no open sign-up. Set `ADMIN_EMAIL` to your own address, then create the
+link for your account:
+
+```bash
+npm run invite
+```
+
+Open it, sign up, click the link in your inbox (or copy it from the console), sign in.
+Your company preset is created when you confirm your address — open **Settings** and put your real IBAN
 and address in before generating anything.
 
 ---
@@ -70,8 +78,9 @@ and address in before generating anything.
 ## Deploying to Vercel
 
 Import the repo, then set the environment variables in **Settings → Environment
-Variables**: `MONGODB_URI`, `AUTH_SECRET`, `ENCRYPTION_MASTER_KEY`, and
-optionally `RESEND_API_KEY`, `EMAIL_FROM`, `ALLOW_REGISTRATION`. No build
+Variables**: `MONGODB_URI`, `AUTH_SECRET`, `ENCRYPTION_MASTER_KEY`, `ADMIN_EMAIL`,
+`RESEND_API_KEY` and `EMAIL_FROM`. Anywhere
+other than Vercel, also set `APP_URL` to the public address of the app. No build
 configuration is needed; `next.config.mjs` already carries the two settings that
 matter for this stack:
 
@@ -81,7 +90,13 @@ matter for this stack:
   routes. Without it, PDF generation throws `ENOENT .../Helvetica.afm` **in
   production only** — the tracer can't see those runtime file reads.
 
-Once your own accounts exist, set `ALLOW_REGISTRATION=false` to close sign-ups.
+### Inviting people
+
+Signed in as `ADMIN_EMAIL`, open **Settings → Invitations**, enter an address and
+send the link it gives you yourself. Each link works once, only for that address,
+for 7 days, and can be withdrawn until it is used. Without `ADMIN_EMAIL`, nobody
+can be invited. The legal pages describe the app as a private instance run by
+whoever sent the invitation, so only invite people who know you.
 
 ---
 
@@ -117,22 +132,34 @@ Modelled on [Ledgerly](https://github.com/ghi-la/Ledgerly):
   at rest (`"<iv>.<ciphertext>"`, marked by `encVersion: 1`). Amounts stay in
   plaintext so lists and totals work without decrypting everything.
 - **Passwords** are bcrypt-hashed. A missing account still runs a dummy compare,
-  so wrong-password and no-such-user take the same time.
+  so wrong-password and no-such-user take the same time. Confirmation
+  resends and password resets never reveal whether an address has an account
+  either: the answer is always the same, and only the inbox owner is told.
+- **Invite only.** Every sign-up needs an invitation, and the account gets the
+  address the invitation was made for, whatever the request says. Only the hash of
+  its token is stored. The account in `ADMIN_EMAIL` is the only one that can invite.
 - **Email confirmation** is required before first sign-in. Only the SHA-256 hash
   of the token is stored, so a database leak doesn't hand out working links.
+  Links are built from a configured address, never from the request's `Host`
+  header. An account that is never confirmed is deleted after 7 days.
 - **Sessions** are JWTs with a sliding expiry: 7 days with "keep me signed in",
   30 minutes of inactivity without. The Edge middleware uses a database-free
   config; the Credentials provider lives in the Node runtime.
-- **Rate limiting** on sign-in (per IP *and* per address), registration and
-  confirmation resends. In-memory, so it throttles per serverless instance — the
-  call sites are shaped to swap in Redis without changes.
+- **Rate limiting** on sign-in (per IP *and* per address), every other account
+  endpoint, uploads, exports and PDF rendering. The counters live in MongoDB, so
+  all serverless instances share them; keys are HMACed and expire by TTL.
+- **Cross-site writes** are refused from any other origin, sibling subdomains
+  included, which `SameSite=Lax` cookies alone would let through.
+- **Limits** on request size, on amounts, and on how many records one account
+  can store.
 - **Ownership** is part of every query (`{ _id, userId }`), never a check after
   the fact. An id alone never grants access to a record, a logo or a PDF.
-- **Uploads** are checked by magic bytes, not the browser's declared MIME type,
-  and capped at 600 KB.
-- **Headers**: CSP locked to `'self'`, HSTS, `nosniff`, `frame-ancestors 'none'`,
-  restrictive permissions policy.
-- Disposable/temp-mail domains are rejected at sign-up.
+- **Uploads** are identified by their bytes, not the browser's declared MIME type,
+  capped at 600 KB and 3000 x 3000 pixels, and test-inflated so a small PNG can't
+  expand into gigabytes when a PDF is rendered.
+- **Headers**: CSP limited to `'self'`, with a per-request nonce for the inline
+  scripts Next.js emits (inline styles stay allowed, Emotion needs them), HSTS, `nosniff`, `frame-ancestors 'none'`, restrictive
+  permissions policy. API responses are never cached.
 
 ---
 

@@ -1,29 +1,34 @@
-import { connectDB } from '@/lib/db';
+import { CONFIRMED, ensureFirstPreset } from '@/lib/accounts';
+import { HttpError, ok, parseBody, route, throttle } from '@/lib/api';
 import { User } from '@/lib/models';
-import { HttpError, ok, route } from '@/lib/api';
+import { clientIp } from '@/lib/rateLimit';
+import { verifyEmailSchema } from '@/lib/schemas';
 import { hashVerificationToken } from '@/lib/verification';
 
 export const runtime = 'nodejs';
 
 export const POST = route(async (req: Request) => {
-  const { token } = await req.json();
-  const raw = String(token ?? '').trim();
-  if (!raw) throw new HttpError(400, 'That link is missing its token.');
+  await throttle(`verify:${clientIp(req)}`, 20, 60 * 60_000);
+  const { token } = await parseBody(req, verifyEmailSchema);
 
-  await connectDB();
   // Only the hash is stored, so the raw token from the link is hashed to look
-  // the account up - a database leak doesn't hand out working links.
-  const user = await User.findOne({ emailVerificationTokenHash: hashVerificationToken(raw) });
+  // the account up - a database leak doesn't hand out working links. Finding
+  // and consuming it is one step, so a link can't be used twice.
+  const emailVerificationTokenHash = hashVerificationToken(token);
+  const user = await User.findOneAndUpdate(
+    { emailVerificationTokenHash, emailVerificationExpires: { $gt: new Date() } },
+    CONFIRMED,
+  ).select({ name: 1, email: 1 });
 
-  if (!user) throw new HttpError(400, 'That confirmation link is invalid or has already been used.');
-  if (user.emailVerificationExpires && user.emailVerificationExpires < new Date()) {
-    throw new HttpError(400, 'That confirmation link has expired. Request a new one.');
+  if (!user) {
+    throw new HttpError(
+      400,
+      (await User.exists({ emailVerificationTokenHash }))
+        ? 'That confirmation link has expired. Request a new one.'
+        : 'That confirmation link is invalid or has already been used.',
+    );
   }
 
-  user.emailVerified = true;
-  user.emailVerificationTokenHash = undefined;
-  user.emailVerificationExpires = undefined;
-  await user.save();
-
+  await ensureFirstPreset(user);
   return ok({ verified: true });
 });

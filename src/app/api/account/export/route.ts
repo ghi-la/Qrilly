@@ -1,5 +1,5 @@
 import { Client, CompanyPreset, FileAsset, Invoice, User, WorkEntry } from '@/lib/models';
-import { HttpError, requireUser, route } from '@/lib/api';
+import { HttpError, requireUser, route, throttle } from '@/lib/api';
 import { liveInvoices, purgeExpired } from '@/lib/invoices';
 import {
   CLIENT_ENCRYPTED_PATHS,
@@ -15,6 +15,7 @@ export const dynamic = 'force-dynamic';
 /** Everything stored about the signed-in user, decrypted, as one JSON file. */
 export const GET = route(async () => {
   const userId = await requireUser();
+  await throttle(`export:${userId}`, 20, 60 * 60_000);
   const user = await User.findById(userId).select({ name: 1, email: 1, language: 1, createdAt: 1 }).lean();
   if (!user) throw new HttpError(404, 'User not found.');
 
@@ -45,7 +46,6 @@ export const GET = route(async () => {
     headers: {
       'Content-Type': 'application/json',
       'Content-Disposition': `attachment; filename="qrilly-export-${new Date().toISOString().slice(0, 10)}.json"`,
-      'Cache-Control': 'no-store',
     },
   });
 });

@@ -16,7 +16,6 @@ export const GET = route(async (_req: Request, { params }: Ctx) => {
   return new Response(new Uint8Array(Buffer.from(file.data, 'base64')), {
     headers: {
       'Content-Type': file.mime,
-      'Cache-Control': 'private, max-age=31536000, immutable',
       'Content-Disposition': 'inline',
     },
   });

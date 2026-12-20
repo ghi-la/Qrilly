@@ -5,5 +5,5 @@ import LandingPage from '@/components/LandingPage';
 export default async function Home() {
   const session = await auth();
   if (session?.user) redirect('/dashboard');
-  return <LandingPage registrationOpen={process.env.ALLOW_REGISTRATION !== 'false'} />;
+  return <LandingPage />;
 }
