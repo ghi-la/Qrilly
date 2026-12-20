@@ -11,7 +11,6 @@ const MAX_INVOICES = 500;
 export const GET = route(async (req: Request) => {
   const userId = await requireUser();
   const url = new URL(req.url);
-  const search = (url.searchParams.get('q') ?? '').trim().toLowerCase();
   const limit = Math.min(Math.max(Math.trunc(Number(url.searchParams.get('limit'))) || 200, 1), MAX_INVOICES);
 
   await purgeExpired(userId);
@@ -19,26 +18,15 @@ export const GET = route(async (req: Request) => {
   const docs = await Invoice.find(liveInvoices(userId)).sort({ createdAt: -1 }).limit(limit).lean();
   const invoices = await decryptInvoices(userId, docs as unknown as Record<string, unknown>[]);
 
-  // Debtor names are ciphertext at rest, so the text search runs after
-  // decryption rather than as a Mongo query.
-  const filtered = search
-    ? invoices.filter((inv) => {
-        const debtor = (inv.debtor as { name?: string } | undefined)?.name ?? '';
-        return (
-          String(inv.number ?? '').toLowerCase().includes(search) ||
-          debtor.toLowerCase().includes(search)
-        );
-      })
-    : invoices;
-
+  // Matched on `docs`: an aggregation doesn't cast, and decrypting turns ids into text.
   // How many hours each invoice billed, so deleting one can offer the choice.
   const counts = await WorkEntry.aggregate([
-    { $match: { userId, billed: true, invoiceId: { $in: filtered.map((i) => i._id) } } },
+    { $match: { userId, billed: true, invoiceId: { $in: docs.map((d) => d._id) } } },
     { $group: { _id: '$invoiceId', count: { $sum: 1 } } },
   ]);
   const countById = new Map(counts.map((c) => [String(c._id), c.count as number]));
 
-  return ok(filtered.map((inv) => ({ ...inv, entryCount: countById.get(String(inv._id)) ?? 0 })));
+  return ok(invoices.map((inv) => ({ ...inv, entryCount: countById.get(String(inv._id)) ?? 0 })));
 });
 
 export const POST = route(async (req: Request) => {

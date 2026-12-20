@@ -30,8 +30,10 @@ export default auth((req) => {
 
   // Next.js reads the nonce from the request's policy and puts it on its own
   // inline scripts; any other inline script is refused by the browser.
-  const policy = contentSecurityPolicy(btoa(crypto.randomUUID()));
+  const nonce = btoa(crypto.randomUUID());
+  const policy = contentSecurityPolicy(nonce);
   const headers = new Headers(req.headers);
+  headers.set('x-nonce', nonce);
   headers.set('Content-Security-Policy', policy);
   const res = NextResponse.next({ request: { headers } });
   res.headers.set('Content-Security-Policy', policy);

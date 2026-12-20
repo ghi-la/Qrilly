@@ -4,6 +4,7 @@ import {
   Card,
   CardContent,
   IconButton,
+  Link as MuiLink,
   ListItemIcon,
   ListItemText,
   Menu,
@@ -16,7 +17,7 @@ import DownloadIcon from '@mui/icons-material/Download';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import Link from 'next/link';
-import { useState, type MouseEvent } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import DeleteInvoiceDialog from '@/components/DeleteInvoiceDialog';
 import ExpiryChip from '@/components/ExpiryChip';
@@ -39,21 +40,17 @@ export default function InvoiceCard({
   invoice,
   onChanged,
   showDueDate = true,
+  headingLevel = 'h2',
 }: {
   invoice: InvoiceCardData;
   onChanged: () => void | Promise<unknown>;
   showDueDate?: boolean;
+  headingLevel?: 'h2' | 'h3';
 }) {
   const { t } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
-  const openMenu = (event: MouseEvent<HTMLElement>) => {
-    // The whole card is a link; the menu button must not follow it.
-    event.preventDefault();
-    event.stopPropagation();
-    setAnchor(event.currentTarget);
-  };
   const closeMenu = () => setAnchor(null);
 
   const amount = (
@@ -64,13 +61,29 @@ export default function InvoiceCard({
 
   return (
     <>
-      <Card component={Link} href={`/invoices/${invoice._id}`} sx={{ textDecoration: 'none' }}>
+      {/* Only the title is the link, stretched over the card, so the menu button
+          stays a separate control instead of sitting inside a link. */}
+      <Card
+        component="article"
+        sx={{
+          position: 'relative',
+          '&:has(a:focus-visible)': { outline: '3px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+        }}
+      >
         <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
           <Stack spacing={1}>
             <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="flex-start">
               <Stack sx={{ minWidth: 0, flex: 1 }}>
-                <Typography variant="subtitle1" noWrap>
-                  {invoice.debtor?.name || t('invoiceCard.untitledClient')}
+                <Typography variant="subtitle1" component={headingLevel} noWrap>
+                  <MuiLink
+                    component={Link}
+                    href={`/invoices/${invoice._id}`}
+                    color="inherit"
+                    underline="none"
+                    sx={{ '&:focus-visible': { outline: 'none' }, '&::after': { content: '""', position: 'absolute', inset: 0 } }}
+                  >
+                    {invoice.debtor?.name || t('invoiceCard.untitledClient')}
+                  </MuiLink>
                 </Typography>
                 <Typography variant="caption" color="text.secondary" noWrap>
                   {invoice.number} - {t('invoiceCard.issued', { date: formatDate(invoice.issueDate) })}
@@ -87,7 +100,14 @@ export default function InvoiceCard({
                   <ExpiryChip expiresAt={invoice.expiresAt} />
                   {amount}
                 </Stack>
-                <IconButton size="small" aria-label={t('invoiceCard.quickActions')} onClick={openMenu}>
+                <IconButton
+                  size="small"
+                  aria-label={t('invoiceCard.quickActions', { number: invoice.number })}
+                  aria-haspopup="menu"
+                  aria-expanded={Boolean(anchor)}
+                  onClick={(e) => setAnchor(e.currentTarget)}
+                  sx={{ position: 'relative', zIndex: 1 }}
+                >
                   <MoreVertIcon fontSize="small" />
                 </IconButton>
               </Stack>
@@ -97,6 +117,8 @@ export default function InvoiceCard({
               direction="row"
               justifyContent="space-between"
               alignItems="center"
+              flexWrap="wrap"
+              useFlexGap
               sx={{ display: { xs: 'flex', sm: 'none' } }}
             >
               <ExpiryChip expiresAt={invoice.expiresAt} />

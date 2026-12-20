@@ -31,7 +31,7 @@ export default function LanguageSwitcher({ persistToServer = false }: { persistT
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}>
         {SUPPORTED_LANGUAGES.map((lang) => (
           <MenuItem key={lang} selected={i18n.language === lang} onClick={() => choose(lang)}>
-            <ListItemText>{AUTONYMS[lang]}</ListItemText>
+            <ListItemText lang={lang}>{AUTONYMS[lang]}</ListItemText>
           </MenuItem>
         ))}
       </Menu>

@@ -4,12 +4,14 @@ import { Alert, Button, Card, CardContent, Container, Stack, Typography } from '
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import LegalLinks from '@/components/LegalLinks';
+import { PageTitle } from '@/components/ui';
 
 /** What /register shows without a working invitation link. */
 export default function InviteOnly() {
   const { t } = useTranslation();
   return (
-    <Container maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
+    <Container component="main" maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
+      <PageTitle>{t('auth.inviteOnlyTitle')}</PageTitle>
       <Card>
         <CardContent>
           <Stack spacing={2}>

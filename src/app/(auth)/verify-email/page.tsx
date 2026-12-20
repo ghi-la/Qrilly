@@ -7,13 +7,15 @@ import {
   CardContent,
   Container,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { EmailField, Form } from '@/components/form';
+import { PageTitle } from '@/components/ui';
+import { send } from '@/lib/client';
 
 function VerifyEmail() {
   const { t } = useTranslation();
@@ -22,6 +24,7 @@ function VerifyEmail() {
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
   const [resent, setResent] = useState(false);
+  const [resendError, setResendError] = useState<string | null>(null);
   const attempted = useRef(false);
 
   useEffect(() => {
@@ -31,16 +34,8 @@ function VerifyEmail() {
     attempted.current = true;
     setState('working');
 
-    fetch('/api/verify-email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
-    })
-      .then(async (res) => {
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error ?? t('verifyEmail.linkFailed'));
-        setState('done');
-      })
+    send('/api/verify-email', 'POST', { token })
+      .then(() => setState('done'))
       .catch((err: Error) => {
         setMessage(err.message);
         setState('failed');
@@ -49,16 +44,18 @@ function VerifyEmail() {
   }, [token]);
 
   const resend = async () => {
-    await fetch('/api/resend-verification', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    setResent(true);
+    setResendError(null);
+    try {
+      await send('/api/resend-verification', 'POST', { email });
+      setResent(true);
+    } catch (err) {
+      setResendError(err instanceof Error ? err.message : t('auth.somethingWentWrong'));
+    }
   };
 
   return (
-    <Container maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
+    <Container component="main" maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
+      <PageTitle>{t('verifyEmail.title')}</PageTitle>
       <Card>
         <CardContent>
           <Stack spacing={2}>
@@ -81,16 +78,22 @@ function VerifyEmail() {
                   {t('verifyEmail.enterAddress')}
                 </Typography>
                 {resent && <Alert severity="info">{t('verifyEmail.resendNotice')}</Alert>}
-                <TextField
-                  label={t('auth.email')}
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  fullWidth
-                />
-                <Button variant="outlined" onClick={resend} disabled={!email}>
-                  {t('verifyEmail.resend')}
-                </Button>
+                {resendError && <Alert severity="error">{resendError}</Alert>}
+                <Form onSubmit={resend}>
+                  <Stack spacing={2}>
+                    <EmailField
+                      label={t('auth.email')}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="username"
+                      required
+                      fullWidth
+                    />
+                    <Button type="submit" variant="outlined">
+                      {t('verifyEmail.resend')}
+                    </Button>
+                  </Stack>
+                </Form>
               </>
             )}
           </Stack>

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import LegalLinks from '@/components/LegalLinks';
+import { PageTitle } from '@/components/ui';
 import { isSupportedLanguage } from '@/lib/i18n';
 import { LEGAL_CONTENT, LEGAL_UPDATED, type LegalDoc } from '@/lib/legal';
 
@@ -16,7 +17,8 @@ export default function LegalPage({ doc }: { doc: LegalDoc }) {
 
   return (
     <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default' }}>
-      <Container maxWidth="md" sx={{ py: { xs: 4, md: 8 } }}>
+      <Container component="main" maxWidth="md" sx={{ py: { xs: 4, md: 8 } }}>
+        <PageTitle>{t(`legal.${doc}`)}</PageTitle>
         <Stack direction="row" justifyContent="space-between" alignItems="center">
           <Button component={Link} href="/" startIcon={<ArrowBackIcon />}>
             {t('legal.backHome')}
@@ -31,7 +33,7 @@ export default function LegalPage({ doc }: { doc: LegalDoc }) {
         </Typography>
         <Stack spacing={3} sx={{ mt: 3 }}>
           {sections.map((section) => (
-            <Box key={section.heading}>
+            <Box component="section" key={section.heading} sx={{ maxWidth: '72ch' }}>
               <Typography variant="h6" gutterBottom>
                 {section.heading}
               </Typography>

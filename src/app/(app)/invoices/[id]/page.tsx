@@ -27,6 +27,7 @@ export default function InvoicePage() {
   if (error?.status === 404) {
     return (
       <EmptyState
+        wholePage
         title={t('invoices.goneTitle')}
         description={t('invoices.goneDescription', { days: INVOICE_TTL_DAYS })}
         action={

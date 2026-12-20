@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import LegalLinks from '@/components/LegalLinks';
+import { ItemList, PageTitle } from '@/components/ui';
 
 export default function LandingPage() {
   const { t } = useTranslation();
@@ -40,7 +41,8 @@ export default function LandingPage() {
 
   return (
     <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default' }}>
-      <Container maxWidth="md" sx={{ py: { xs: 6, md: 12 } }}>
+      <Container component="main" maxWidth="md" sx={{ py: { xs: 6, md: 12 } }}>
+        <PageTitle>{t('landing.overline')}</PageTitle>
         <Stack direction="row" justifyContent="flex-end">
           <LanguageSwitcher />
         </Stack>
@@ -50,7 +52,7 @@ export default function LandingPage() {
         <Typography variant="h1" sx={{ fontSize: { xs: '2.5rem', md: '3.75rem' }, mt: 1 }}>
           {t('landing.heading')}
         </Typography>
-        <Typography variant="h6" color="text.secondary" sx={{ fontWeight: 400, mt: 2, maxWidth: 620 }}>
+        <Typography variant="h6" component="p" color="text.secondary" sx={{ fontWeight: 400, mt: 2, maxWidth: 620 }}>
           {t('landing.subheading')}
         </Typography>
 
@@ -63,25 +65,27 @@ export default function LandingPage() {
           {t('auth.inviteOnlyBody')}
         </Typography>
 
-        <Stack spacing={2} sx={{ mt: { xs: 6, md: 10 } }}>
-          {FEATURES.map((feature) => (
-            <Card key={feature.title}>
-              <CardContent>
-                <Stack direction="row" spacing={2} alignItems="flex-start">
-                  {feature.icon}
-                  <Box>
-                    <Typography variant="subtitle1" fontWeight={700}>
-                      {feature.title}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {feature.body}
-                    </Typography>
-                  </Box>
-                </Stack>
-              </CardContent>
-            </Card>
-          ))}
-        </Stack>
+        <Box sx={{ mt: { xs: 6, md: 10 } }}>
+          <ItemList spacing={2}>
+            {FEATURES.map((feature) => (
+              <Card component="li" key={feature.title}>
+                <CardContent>
+                  <Stack direction="row" spacing={2} alignItems="flex-start">
+                    {feature.icon}
+                    <Box>
+                      <Typography variant="subtitle1" component="h2" fontWeight={700}>
+                        {feature.title}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {feature.body}
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </CardContent>
+              </Card>
+            ))}
+          </ItemList>
+        </Box>
         <LegalLinks sx={{ mt: 8 }} />
       </Container>
     </Box>

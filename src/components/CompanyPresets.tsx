@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import CompanyPresetDialog, { type CompanyPresetRecord } from '@/components/CompanyPresetDialog';
-import { ConfirmDialog, ErrorNote, Loading } from '@/components/ui';
+import { ConfirmDialog, ErrorNote, ItemList, Loading, focusContent } from '@/components/ui';
 import { fetcher, send } from '@/lib/client';
 import { MAX_COMPANY_PRESETS } from '@/lib/companyPresets';
 import { formatIban, isSwissIban } from '@/lib/qrbill';
@@ -16,7 +16,7 @@ import { formatIban, isSwissIban } from '@/lib/qrbill';
 /** The companies this user bills as - part of the account settings. */
 export default function CompanyPresets() {
   const { t } = useTranslation();
-  const { data, isLoading, mutate } = useSWR<CompanyPresetRecord[]>('/api/company-presets', fetcher);
+  const { data, error: loadError, isLoading, mutate } = useSWR<CompanyPresetRecord[]>('/api/company-presets', fetcher);
   const [editing, setEditing] = useState<CompanyPresetRecord | null>(null);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -44,12 +44,13 @@ export default function CompanyPresets() {
     setDeleting(true);
     try {
       await send(`/api/company-presets/${pendingDelete._id}`, 'DELETE');
-      void mutate();
+      setPendingDelete(null);
+      await mutate();
+      focusContent();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('companyPresets.couldNotBeDeleted'));
     } finally {
       setDeleting(false);
-      setPendingDelete(null);
     }
   };
 
@@ -63,17 +64,18 @@ export default function CompanyPresets() {
           {t('companyPresets.description', { max: MAX_COMPANY_PRESETS })}
         </Typography>
 
-        <ErrorNote error={error} />
+        <ErrorNote error={loadError?.message} />
 
         {isLoading ? (
           <Loading />
         ) : (
-          <Stack spacing={1}>
+          <ItemList>
             {presets.map((preset) => (
-              <Card key={preset._id} variant="outlined">
+              <Card component="li" key={preset._id} variant="outlined">
                 <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
                   <Stack direction="row" spacing={2} alignItems="center">
                     <Avatar
+                      alt=""
                       src={preset.logoFileId ? `/api/files/${preset.logoFileId}` : undefined}
                       variant="rounded"
                       sx={{ bgcolor: 'action.hover', color: 'text.primary' }}
@@ -82,7 +84,7 @@ export default function CompanyPresets() {
                     </Avatar>
                     <Stack sx={{ flex: 1, minWidth: 0 }}>
                       <Stack direction="row" spacing={1} alignItems="center">
-                        <Typography variant="subtitle1" noWrap>
+                        <Typography variant="subtitle1" component="h3" noWrap>
                           {preset.name}
                         </Typography>
                         {preset.isDefault && presets.length > 1 && (
@@ -94,12 +96,18 @@ export default function CompanyPresets() {
                         {isSwissIban(preset.iban) ? formatIban(preset.iban) : t('companyPresets.ibanMissing')}
                       </Typography>
                     </Stack>
-                    <IconButton onClick={() => openDialog(preset)} aria-label={t('companyPresets.edit')}>
+                    <IconButton onClick={() => openDialog(preset)} aria-label={t('companyPresets.edit', { name: preset.name })}>
                       <EditIcon />
                     </IconButton>
                     {/* The last one stays: every account has at least one. */}
                     {presets.length > 1 && (
-                      <IconButton onClick={() => setPendingDelete(preset)} aria-label={t('companyPresets.delete')}>
+                      <IconButton
+                        onClick={() => {
+                          setError(null);
+                          setPendingDelete(preset);
+                        }}
+                        aria-label={t('companyPresets.delete', { name: preset.name })}
+                      >
                         <DeleteOutlineIcon />
                       </IconButton>
                     )}
@@ -107,16 +115,15 @@ export default function CompanyPresets() {
                 </CardContent>
               </Card>
             ))}
-          </Stack>
+          </ItemList>
         )}
 
-        <Stack direction="row" spacing={2} alignItems="center" sx={{ mt: 2 }}>
+        <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
           <Button
             variant="outlined"
             startIcon={<AddIcon />}
             onClick={() => openDialog(null)}
             disabled={isLoading || limitReached}
-            sx={{ flexShrink: 0 }}
           >
             {t('companyPresets.add')}
           </Button>
@@ -131,6 +138,7 @@ export default function CompanyPresets() {
       <CompanyPresetDialog open={open} preset={editing} onClose={() => setOpen(false)} onSaved={() => mutate()} />
       <ConfirmDialog
         busy={deleting}
+        error={error}
         open={Boolean(pendingDelete)}
         title={t('companyPresets.deleteConfirmTitle')}
         message={t('companyPresets.deleteConfirmMessage')}

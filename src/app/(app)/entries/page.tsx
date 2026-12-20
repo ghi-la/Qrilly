@@ -14,7 +14,6 @@ import {
   IconButton,
   MenuItem,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
@@ -22,11 +21,12 @@ import EditIcon from '@mui/icons-material/Edit';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type FocusEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
-import { ConfirmDialog, DecimalField, EmptyState, ErrorNote, Loading, PageHeader } from '@/components/ui';
-import { fetcher, formatDate, send, toDateInput } from '@/lib/client';
+import { DecimalField, Field, Form } from '@/components/form';
+import { ConfirmDialog, EmptyState, ErrorNote, ItemList, Loading, PageHeader, focusContent } from '@/components/ui';
+import { dayFromToday, fetcher, formatDate, send, toDateInput } from '@/lib/client';
 
 interface PresetLineGroup {
   name: string;
@@ -71,19 +71,11 @@ const blankEntryForm = () => ({
   groupName: '',
   quantity: 0,
   note: '',
-  entryDate: toDateInput(new Date()),
+  entryDate: dayFromToday(),
 });
 
-// A number field's value is shown with a leading "0" placeholder; without
-// this, typing at the start prepends onto it. Selecting on focus makes the
-// first keystroke replace it instead.
-const selectOnFocus = (e: FocusEvent<HTMLInputElement>) => e.target.select();
-
 /** "2026-09" from an entry date, so entries can be batched up one month at a time. */
-function monthKeyOf(dateStr: string) {
-  const d = new Date(dateStr);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
+const monthKeyOf = (entry: Entry) => entry.entryDate.slice(0, 7);
 
 // Spelled out, unlike the numeric dd.mm.yyyy dates elsewhere (formatDate's
 // fixed de-CH locale) - this one is a real word ("September" vs "settembre"),
@@ -91,36 +83,22 @@ function monthKeyOf(dateStr: string) {
 const MONTH_LOCALE: Record<string, string> = { en: 'en-GB', it: 'it-CH' };
 
 function monthLabelOf(key: string, uiLanguage: string) {
-  const [year, month] = key.split('-').map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString(MONTH_LOCALE[uiLanguage] ?? 'en-GB', {
+  return new Intl.DateTimeFormat(MONTH_LOCALE[uiLanguage] ?? 'en-GB', {
     month: 'long',
     year: 'numeric',
-  });
+    timeZone: 'UTC',
+  }).format(new Date(key));
 }
 
 /** Most recent month first, so this month's work is always what you see first. */
 function groupByMonth(entries: Entry[], uiLanguage: string) {
-  const map = new Map<string, Entry[]>();
-  for (const entry of entries) {
-    const key = monthKeyOf(entry.entryDate);
-    if (!map.has(key)) map.set(key, []);
-    map.get(key)!.push(entry);
-  }
-  return [...map.entries()]
+  return [...Map.groupBy(entries, monthKeyOf)]
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([key, monthEntries]) => ({ key, label: monthLabelOf(key, uiLanguage), entries: monthEntries }));
 }
 
 /** Each invoice gets its own "View invoice" once, not once per entry it billed. */
-function groupByInvoice(entries: Entry[]) {
-  const map = new Map<string, Entry[]>();
-  for (const entry of entries) {
-    const key = entry.invoiceId ?? 'unknown';
-    if (!map.has(key)) map.set(key, []);
-    map.get(key)!.push(entry);
-  }
-  return [...map.entries()];
-}
+const groupByInvoice = (entries: Entry[]) => [...Map.groupBy(entries, (entry) => entry.invoiceId ?? 'unknown')];
 
 export default function EntriesPage() {
   const { t, i18n } = useTranslation();
@@ -128,10 +106,11 @@ export default function EntriesPage() {
   const { data: presets } = useSWR<PresetOption[]>('/api/company-presets', fetcher);
   const { data: clients } = useSWR<ClientOption[]>('/api/clients', fetcher);
   const { data: invoices } = useSWR<InvoiceOption[]>('/api/invoices', fetcher);
-  const { data: entries, isLoading, mutate } = useSWR<Entry[]>('/api/entries', fetcher);
+  const { data: entries, error: loadError, isLoading, mutate } = useSWR<Entry[]>('/api/entries', fetcher);
 
   const [entryForm, setEntryForm] = useState(blankEntryForm);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const formHeading = useRef<HTMLHeadingElement>(null);
   const [entryError, setEntryError] = useState<string | null>(null);
   const [entryBusy, setEntryBusy] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Entry | null>(null);
@@ -149,22 +128,17 @@ export default function EntriesPage() {
   const groupOptions = selectedPreset?.lineGroups ?? [];
   const selectedGroup = groupOptions.find((g) => g.name === entryForm.groupName);
 
-  const canSubmit =
-    Boolean(entryForm.presetId) &&
-    Boolean(entryForm.clientId) &&
-    Boolean(entryForm.groupName) &&
-    Number(entryForm.quantity) > 0;
-
   const resetToAddMore = () =>
     setEntryForm((f) => ({
       ...f,
       groupName: '',
       quantity: 0,
       note: '',
-      entryDate: toDateInput(new Date()),
+      entryDate: dayFromToday(),
     }));
 
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [navigating, setNavigating] = useState(false);
 
   const submitEntry = async () => {
@@ -202,7 +176,8 @@ export default function EntriesPage() {
       entryDate: toDateInput(entry.entryDate),
     });
     setEntryError(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // The form is at the top of the page, possibly far from the entry's button.
+    formHeading.current?.focus();
   };
 
   const cancelEdit = () => {
@@ -212,11 +187,15 @@ export default function EntriesPage() {
 
   const confirmDelete = async () => {
     if (!pendingDelete) return;
+    setDeleteError(null);
     setDeleting(true);
     try {
       await send(`/api/entries/${pendingDelete._id}`, 'DELETE');
       setPendingDelete(null);
-      void mutate();
+      await mutate();
+      focusContent();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : t('auth.somethingWentWrong'));
     } finally {
       setDeleting(false);
     }
@@ -243,35 +222,22 @@ export default function EntriesPage() {
     router.push(`/invoices/new?fromEntries=${ids.join(',')}`);
   };
 
-  const groups = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        presetId: string;
-        clientId: string;
-        presetName: string;
-        clientName: string;
-        unbilled: Entry[];
-        billed: Entry[];
-      }
-    >();
-    for (const entry of entries ?? []) {
-      const key = `${entry.presetId}:${entry.clientId}`;
-      if (!map.has(key)) {
-        map.set(key, {
-          presetId: entry.presetId,
-          clientId: entry.clientId,
-          presetName: presets?.find((p) => p._id === entry.presetId)?.name ?? t('entries.deletedPreset'),
-          clientName: clients?.find((c) => c._id === entry.clientId)?.name ?? t('entries.deletedClient'),
-          unbilled: [],
-          billed: [],
-        });
-      }
-      const bucket = map.get(key)!;
-      (entry.billed ? bucket.billed : bucket.unbilled).push(entry);
-    }
-    return [...map.values()].sort((a, b) => a.clientName.localeCompare(b.clientName));
-  }, [entries, presets, clients, t]);
+  const groups = useMemo(
+    () =>
+      [...Map.groupBy(entries ?? [], (entry) => `${entry.presetId}:${entry.clientId}`)]
+        .map(([key, group]) => ({
+          key,
+          presetName: presets?.find((p) => p._id === group[0].presetId)?.name ?? t('entries.deletedPreset'),
+          clientName: clients?.find((c) => c._id === group[0].clientId)?.name ?? t('entries.deletedClient'),
+          unbilled: group.filter((entry) => !entry.billed),
+          billed: group.filter((entry) => entry.billed),
+        }))
+        .sort((a, b) => a.clientName.localeCompare(b.clientName)),
+    [entries, presets, clients, t],
+  );
+
+  /** Tells entries apart by name, for controls that otherwise look identical. */
+  const entryName = (entry: Entry) => `${entry.groupName}, ${formatDate(entry.entryDate)}`;
 
   return (
     <>
@@ -279,7 +245,7 @@ export default function EntriesPage() {
 
       <Card sx={{ mb: 3 }}>
         <CardContent>
-          <Typography variant="h6" gutterBottom>
+          <Typography ref={formHeading} tabIndex={-1} variant="h6" gutterBottom sx={{ scrollMarginTop: 88 }}>
             {editingId ? t('entries.editEntry') : t('entries.logWork')}
           </Typography>
           <ErrorNote error={entryError} />
@@ -299,107 +265,122 @@ export default function EntriesPage() {
               {t('entries.needsClientTitle')}
             </Alert>
           ) : (
-            <Stack spacing={2}>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField
-                  select
-                  label={t('entries.preset')}
-                  value={entryForm.presetId}
-                  onChange={(e) =>
-                    setEntryForm((f) => ({ ...f, presetId: e.target.value, groupName: '' }))
-                  }
-                  fullWidth
-                >
-                  {presets.map((preset) => (
-                    <MenuItem key={preset._id} value={preset._id}>
-                      {preset.name}
-                    </MenuItem>
-                  ))}
-                </TextField>
-                <TextField
-                  select
-                  label={t('entries.client')}
-                  value={entryForm.clientId}
-                  onChange={(e) => setEntryForm((f) => ({ ...f, clientId: e.target.value }))}
-                  fullWidth
-                >
-                  {clients.map((client) => (
-                    <MenuItem key={client._id} value={client._id}>
-                      {client.name}
-                    </MenuItem>
-                  ))}
-                </TextField>
-              </Stack>
-
-              {groupOptions.length === 0 ? (
-                <Alert
-                  severity="warning"
-                  action={<Button component={Link} href="/settings#company-presets">{t('entries.needsLineGroupsAction')}</Button>}
-                >
-                  {t('entries.needsLineGroupsTitle')}
-                </Alert>
-              ) : (
+            <Form onSubmit={submitEntry}>
+              <Stack spacing={2}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField
+                  <Field
                     select
-                    label={t('entries.group')}
-                    value={entryForm.groupName}
-                    onChange={(e) => setEntryForm((f) => ({ ...f, groupName: e.target.value }))}
+                    name="preset"
+                    label={t('entries.preset')}
+                    value={entryForm.presetId}
+                    onChange={(e) =>
+                      setEntryForm((f) => ({ ...f, presetId: e.target.value, groupName: '' }))
+                    }
+                    required
                     fullWidth
                   >
-                    {groupOptions.map((group) => (
-                      <MenuItem key={group.name} value={group.name}>
-                        {group.name}
+                    {presets.map((preset) => (
+                      <MenuItem key={preset._id} value={preset._id}>
+                        {preset.name}
                       </MenuItem>
                     ))}
-                  </TextField>
-                  <DecimalField
-                    label={t('entries.quantity')}
-                    value={entryForm.quantity}
-                    onChange={(value) => setEntryForm((f) => ({ ...f, quantity: value }))}
-                    onFocus={selectOnFocus}
-                    helperText={
-                      selectedGroup ? t('entries.unitHelper', { unit: selectedGroup.unit || '—' }) : undefined
-                    }
+                  </Field>
+                  <Field
+                    select
+                    name="client"
+                    label={t('entries.client')}
+                    value={entryForm.clientId}
+                    onChange={(e) => setEntryForm((f) => ({ ...f, clientId: e.target.value }))}
+                    required
+                    fullWidth
+                  >
+                    {clients.map((client) => (
+                      <MenuItem key={client._id} value={client._id}>
+                        {client.name}
+                      </MenuItem>
+                    ))}
+                  </Field>
+                </Stack>
+
+                {groupOptions.length === 0 ? (
+                  <Alert
+                    severity="warning"
+                    action={<Button component={Link} href="/settings#company-presets">{t('entries.needsLineGroupsAction')}</Button>}
+                  >
+                    {t('entries.needsLineGroupsTitle')}
+                  </Alert>
+                ) : (
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                    <Field
+                      select
+                      name="group"
+                      label={t('entries.group')}
+                      value={entryForm.groupName}
+                      onChange={(e) => setEntryForm((f) => ({ ...f, groupName: e.target.value }))}
+                      required
+                      fullWidth
+                    >
+                      {groupOptions.map((group) => (
+                        <MenuItem key={group.name} value={group.name}>
+                          {group.name}
+                        </MenuItem>
+                      ))}
+                    </Field>
+                    <DecimalField
+                      label={t('entries.quantity')}
+                      value={entryForm.quantity}
+                      onChange={(value) => setEntryForm((f) => ({ ...f, quantity: value }))}
+                      name="quantity"
+                      required
+                      customError={entryForm.quantity > 0 ? '' : t('entries.quantityInvalid')}
+                      helperText={
+                        selectedGroup ? t('entries.unitHelper', { unit: selectedGroup.unit || '—' }) : undefined
+                      }
+                      fullWidth
+                    />
+                  </Stack>
+                )}
+
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                  <Field
+                    name="note"
+                    label={t('entries.note')}
+                    value={entryForm.note}
+                    onChange={(e) => setEntryForm((f) => ({ ...f, note: e.target.value }))}
                     fullWidth
                   />
+                  <Field
+                    name="date"
+                    required
+                    label={t('entries.date')}
+                    type="date"
+                    value={entryForm.entryDate}
+                    onChange={(e) => setEntryForm((f) => ({ ...f, entryDate: e.target.value }))}
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    sx={{ minWidth: { sm: 180 } }}
+                  />
                 </Stack>
-              )}
 
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                <TextField
-                  label={t('entries.note')}
-                  value={entryForm.note}
-                  onChange={(e) => setEntryForm((f) => ({ ...f, note: e.target.value }))}
-                  fullWidth
-                />
-                <TextField
-                  label={t('entries.date')}
-                  type="date"
-                  value={entryForm.entryDate}
-                  onChange={(e) => setEntryForm((f) => ({ ...f, entryDate: e.target.value }))}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                  sx={{ minWidth: { sm: 180 } }}
-                />
+                <Stack direction="row" spacing={1} justifyContent="flex-end">
+                  {editingId && <Button onClick={cancelEdit}>{t('common.cancel')}</Button>}
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={entryBusy || groupOptions.length === 0}
+                  >
+                    {entryBusy ? t('common.saving') : editingId ? t('entries.save') : t('entries.add')}
+                  </Button>
+                </Stack>
               </Stack>
-
-              <Stack direction="row" spacing={1} justifyContent="flex-end">
-                {editingId && <Button onClick={cancelEdit}>{t('common.cancel')}</Button>}
-                <Button
-                  variant="contained"
-                  onClick={submitEntry}
-                  disabled={entryBusy || !canSubmit}
-                >
-                  {entryBusy ? t('common.saving') : editingId ? t('entries.save') : t('entries.add')}
-                </Button>
-              </Stack>
-            </Stack>
+            </Form>
           )}
         </CardContent>
       </Card>
 
       {isLoading ? (
         <Loading />
+      ) : loadError && !entries ? (
+        <ErrorNote error={loadError.message} />
       ) : groups.length === 0 ? (
         <EmptyState
           title={t('entries.nothingLoggedTitle')}
@@ -413,10 +394,10 @@ export default function EntriesPage() {
             const allSelected = ids.length > 0 && selectedIds.length === ids.length;
 
             return (
-              <Card key={`${group.presetId}:${group.clientId}`}>
+              <Card component="section" key={group.key}>
                 <CardContent>
                   <Stack sx={{ minWidth: 0 }}>
-                    <Typography variant="subtitle1" noWrap>
+                    <Typography variant="subtitle1" component="h2" noWrap>
                       {group.clientName}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" noWrap>
@@ -440,25 +421,37 @@ export default function EntriesPage() {
                                 justifyContent="space-between"
                                 alignItems="center"
                               >
-                                <Typography variant="subtitle2" color="text.secondary">
+                                <Typography
+                                  id={`${group.key}-${month.key}`}
+                                  variant="subtitle2"
+                                  component="h3"
+                                  color="text.secondary"
+                                >
                                   {month.label}
                                 </Typography>
-                                <Button size="small" onClick={() => toggleSelectAll(monthIds)}>
+                                <Button
+                                  size="small"
+                                  onClick={() => toggleSelectAll(monthIds)}
+                                  aria-describedby={`${group.key}-${month.key}`}
+                                >
                                   {monthAllSelected ? t('entries.deselect') : t('entries.select')} (
                                   {month.entries.length})
                                 </Button>
                               </Stack>
-                              <Stack spacing={1.5} divider={<Divider flexItem />}>
+                              <ItemList spacing={1.5}>
                                 {month.entries.map((entry) => (
                                   <Stack
+                                    component="li"
                                     direction="row"
                                     spacing={0.5}
                                     alignItems="flex-start"
                                     key={entry._id}
+                                    sx={{ '&:not(:last-child)': { pb: 1.5, borderBottom: 1, borderColor: 'divider' } }}
                                   >
                                     <Checkbox
                                       checked={selected.has(entry._id)}
                                       onChange={() => toggleSelect(entry._id)}
+                                      slotProps={{ input: { 'aria-label': t('entries.selectEntry', { entry: entryName(entry) }) } }}
                                       sx={{ mt: -0.25 }}
                                     />
                                     <Stack sx={{ flex: 1, minWidth: 0 }} spacing={0.25}>
@@ -489,21 +482,24 @@ export default function EntriesPage() {
                                       <IconButton
                                         size="small"
                                         onClick={() => startEdit(entry)}
-                                        aria-label={t('entries.editEntryAction')}
+                                        aria-label={t('entries.editEntryAction', { entry: entryName(entry) })}
                                       >
                                         <EditIcon fontSize="small" />
                                       </IconButton>
                                       <IconButton
                                         size="small"
-                                        onClick={() => setPendingDelete(entry)}
-                                        aria-label={t('entries.deleteEntryAction')}
+                                        onClick={() => {
+                                          setDeleteError(null);
+                                          setPendingDelete(entry);
+                                        }}
+                                        aria-label={t('entries.deleteEntryAction', { entry: entryName(entry) })}
                                       >
                                         <DeleteOutlineIcon fontSize="small" />
                                       </IconButton>
                                     </Stack>
                                   </Stack>
                                 ))}
-                              </Stack>
+                              </ItemList>
                             </Stack>
                           );
                         })}
@@ -540,7 +536,7 @@ export default function EntriesPage() {
                       sx={{ mt: 2, '&:before': { display: 'none' } }}
                     >
                       <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography variant="body2" component="span" color="text.secondary">
                           {t('entries.billedWithCount', { count: group.billed.length })}
                         </Typography>
                       </AccordionSummary>
@@ -599,6 +595,7 @@ export default function EntriesPage() {
 
       <ConfirmDialog
         busy={deleting}
+        error={deleteError}
         open={Boolean(pendingDelete)}
         title={t('entries.deleteConfirmTitle')}
         message={t('entries.deleteConfirmMessage')}

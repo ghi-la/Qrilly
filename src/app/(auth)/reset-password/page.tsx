@@ -1,28 +1,24 @@
 'use client';
 
-import { Alert, Button, Card, CardContent, Container, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Button, Card, CardContent, Container, Stack, Typography } from '@mui/material';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Form, PasswordField } from '@/components/form';
+import { PageTitle } from '@/components/ui';
 import { send } from '@/lib/client';
 
 function ResetPassword() {
   const { t } = useTranslation();
   const token = useSearchParams().get('token');
   const [password, setPassword] = useState('');
-  const [repeat, setRepeat] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setError(null);
-    if (password !== repeat) {
-      setError(t('resetPassword.mismatch'));
-      return;
-    }
     setBusy(true);
     try {
       await send('/api/reset-password', 'POST', { token, password });
@@ -35,12 +31,12 @@ function ResetPassword() {
   };
 
   return (
-    <Container maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
+    <Container component="main" maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
+      <PageTitle>{t('resetPassword.title')}</PageTitle>
       <Card>
         <CardContent>
-          <Stack component="form" onSubmit={submit} spacing={2}>
+          <Stack spacing={2}>
             <Typography variant="h5">{t('resetPassword.title')}</Typography>
-            {!token && <Alert severity="error">{t('resetPassword.missingToken')}</Alert>}
             {error && <Alert severity="error">{error}</Alert>}
             {done ? (
               <>
@@ -49,36 +45,27 @@ function ResetPassword() {
                   {t('resetPassword.goToSignIn')}
                 </Button>
               </>
-            ) : (
-              <>
-                <TextField
-                  label={t('resetPassword.newPassword')}
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="new-password"
-                  helperText={t('auth.passwordHelper')}
-                  required
-                  fullWidth
-                />
-                <TextField
-                  label={t('resetPassword.confirmPassword')}
-                  type="password"
-                  value={repeat}
-                  onChange={(e) => setRepeat(e.target.value)}
-                  autoComplete="new-password"
-                  required
-                  fullWidth
-                />
-                <Button type="submit" variant="contained" size="large" disabled={busy || !token || !password}>
-                  {busy ? t('auth.working') : t('resetPassword.submit')}
-                </Button>
-                {error && (
-                  <Button component={Link} href="/forgot-password" size="small">
-                    {t('resetPassword.requestNew')}
+            ) : token ? (
+              <Form onSubmit={submit}>
+                <Stack spacing={2}>
+                  <PasswordField
+                    label={t('resetPassword.newPassword')}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="new-password"
+                  />
+                  <Button type="submit" variant="contained" size="large" disabled={busy}>
+                    {busy ? t('auth.working') : t('resetPassword.submit')}
                   </Button>
-                )}
-              </>
+                </Stack>
+              </Form>
+            ) : (
+              <Alert severity="error">{t('resetPassword.missingToken')}</Alert>
+            )}
+            {!done && (error || !token) && (
+              <Button component={Link} href="/forgot-password" size="small">
+                {t('resetPassword.requestNew')}
+              </Button>
             )}
           </Stack>
         </CardContent>

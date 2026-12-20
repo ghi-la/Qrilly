@@ -11,7 +11,6 @@ import {
   FormControlLabel,
   Link as MuiLink,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import Image from 'next/image';
@@ -20,8 +19,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { signIn } from 'next-auth/react';
 import { useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
+import { EmailField, Field, Form, PasswordField } from '@/components/form';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import LegalLinks from '@/components/LegalLinks';
+import { PageTitle } from '@/components/ui';
 
 /** Registering takes an invitation, which also fixes the email address. */
 type Props = { mode: 'login'; invite?: never } | { mode: 'register'; invite: { token: string; email: string } };
@@ -55,8 +56,7 @@ export default function AuthForm({ mode, invite }: Props) {
     'too-many-attempts': t('auth.tooManyAttempts'),
   };
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async () => {
     setError(null);
     setNotice(null);
     setBusy(true);
@@ -96,12 +96,13 @@ export default function AuthForm({ mode, invite }: Props) {
   };
 
   return (
-    <Container maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
+    <Container component="main" maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
+      <PageTitle>{isRegister ? t('auth.registerTitle') : t('auth.signIn')}</PageTitle>
       <Stack direction="row" justifyContent="flex-end">
         <LanguageSwitcher />
       </Stack>
       <Box sx={{ mb: 4, textAlign: 'center' }}>
-        <Image src="/logo.png" alt="Qrilly" width={48} height={48} priority />
+        <Image src="/logo.png" alt="" width={48} height={48} priority />
         <Typography variant="h4" sx={{ mt: 1 }}>
           {isRegister ? t('auth.registerTitle') : t('auth.loginTitle')}
         </Typography>
@@ -112,13 +113,14 @@ export default function AuthForm({ mode, invite }: Props) {
 
       <Card>
         <CardContent>
-          <Box component="form" onSubmit={submit}>
+          <Form onSubmit={submit}>
             <Stack spacing={2}>
               {error && <Alert severity="error">{error}</Alert>}
               {notice && <Alert severity={searchParams.get('expired') ? 'info' : 'success'}>{notice}</Alert>}
 
               {isRegister && (
-                <TextField
+                <Field
+                  name="name"
                   label={t('auth.name')}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -127,43 +129,38 @@ export default function AuthForm({ mode, invite }: Props) {
                 />
               )}
 
-              <TextField
+              <EmailField
                 label={t('auth.email')}
-                type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
+                autoComplete="username"
                 slotProps={{ htmlInput: { readOnly: isRegister } }}
                 helperText={isRegister ? t('auth.invitedEmailHelper') : undefined}
                 required
                 fullWidth
               />
-              <TextField
+              <PasswordField
                 label={t('auth.password')}
-                type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete={isRegister ? 'new-password' : 'current-password'}
-                helperText={isRegister ? t('auth.passwordHelper') : undefined}
-                required
-                fullWidth
               />
 
               {!isRegister && (
                 <Stack direction="row" justifyContent="space-between" alignItems="center">
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={remember}
-                      onChange={(e) => setRemember(e.target.checked)}
-                      size="small"
-                    />
-                  }
-                  label={t('auth.rememberMe')}
-                />
-                <MuiLink component={Link} href="/forgot-password" variant="body2">
-                  {t('auth.forgotPassword')}
-                </MuiLink>
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={remember}
+                        onChange={(e) => setRemember(e.target.checked)}
+                        size="small"
+                      />
+                    }
+                    label={t('auth.rememberMe')}
+                  />
+                  <MuiLink component={Link} href="/forgot-password" variant="body2">
+                    {t('auth.forgotPassword')}
+                  </MuiLink>
                 </Stack>
               )}
 
@@ -196,7 +193,7 @@ export default function AuthForm({ mode, invite }: Props) {
                 )}
               </Typography>
             </Stack>
-          </Box>
+          </Form>
         </CardContent>
       </Card>
       <LegalLinks sx={{ mt: 3 }} />

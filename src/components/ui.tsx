@@ -13,13 +13,34 @@ import {
   DialogContentText,
   DialogTitle,
   Stack,
-  TextField,
   Typography,
-  type TextFieldProps,
 } from '@mui/material';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { parseDecimal } from '@/lib/client';
+
+/**
+ * Names the browser tab after the page; the part that differs comes first.
+ * React moves it into <head>. The root layout sets no title, as the first wins.
+ */
+export const PageTitle = ({ children }: { children: string }) => <title>{`${children} | Qrilly`}</title>;
+
+const CONTENT_ID = 'content';
+
+/** Where the skip link leads, and where focus goes when what had it is removed. */
+export const focusContent = () => document.getElementById(CONTENT_ID)?.focus();
+
+/** The page's one h1. Focusable from code only, and kept clear of the fixed app bar. */
+const pageHeading = { component: 'h1', id: CONTENT_ID, tabIndex: -1, sx: { scrollMarginTop: 88 } } as const;
+
+/** Items that belong together, announced as a list. Children are <li>. */
+export function ItemList({ children, spacing = 1 }: { children: ReactNode; spacing?: number }) {
+  return (
+    // Safari drops list semantics along with the bullets unless the role is spelled out.
+    <Stack component="ul" role="list" spacing={spacing} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+      {children}
+    </Stack>
+  );
+}
 
 export function PageHeader({
   title,
@@ -39,7 +60,10 @@ export function PageHeader({
       sx={{ mb: 3 }}
     >
       <Box>
-        <Typography variant="h4">{title}</Typography>
+        <PageTitle>{title}</PageTitle>
+        <Typography variant="h4" {...pageHeading}>
+          {title}
+        </Typography>
         {subtitle && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
             {subtitle}
@@ -55,15 +79,19 @@ export function EmptyState({
   title,
   description,
   action,
+  wholePage = false,
 }: {
   title: string;
   description: string;
   action?: ReactNode;
+  /** Set when this is all the page shows, so its title is the page's heading. */
+  wholePage?: boolean;
 }) {
   return (
     <Card>
       <CardContent sx={{ textAlign: 'center', py: 6 }}>
-        <Typography variant="h6" gutterBottom>
+        {wholePage && <PageTitle>{title}</PageTitle>}
+        <Typography variant="h6" gutterBottom {...(wholePage && pageHeading)}>
           {title}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: action ? 3 : 0 }}>
@@ -77,10 +105,11 @@ export function EmptyState({
 
 export function Loading({ label }: { label?: string }) {
   const { t } = useTranslation();
+  const labelId = useId();
   return (
     <Stack alignItems="center" spacing={2} sx={{ py: 8 }}>
-      <CircularProgress size={28} />
-      <Typography variant="body2" color="text.secondary">
+      <CircularProgress size={28} aria-labelledby={labelId} />
+      <Typography id={labelId} variant="body2" color="text.secondary">
         {label ?? t('common.loading')}
       </Typography>
     </Stack>
@@ -99,6 +128,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   busy,
+  error,
   onClose,
   onConfirm,
 }: {
@@ -108,6 +138,8 @@ export function ConfirmDialog({
   confirmLabel?: string;
   cancelLabel?: string;
   busy?: boolean;
+  /** Why the last attempt failed; the dialog stays open to show it. */
+  error?: string | null;
   onClose: () => void;
   onConfirm: () => void;
 }) {
@@ -116,6 +148,7 @@ export function ConfirmDialog({
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{title}</DialogTitle>
       <DialogContent>
+        <ErrorNote error={error} />
         <DialogContentText>{message}</DialogContentText>
       </DialogContent>
       <DialogActions>
@@ -131,51 +164,5 @@ export function ConfirmDialog({
         </Button>
       </DialogActions>
     </Dialog>
-  );
-}
-
-/**
- * A number field that types like a text field. Binding a TextField's value
- * straight to a number forces every keystroke to round-trip through
- * Number(...) and back to a string - so a decimal point typed after "199"
- * evaluates to plain 199, redisplays as "199" with the point gone, and the
- * next digit lands on the truncated integer instead of after a decimal.
- * This keeps its own local text while the value already represents what's
- * typed, and only snaps back to the committed number when it changes for a
- * reason other than this field's own onChange (loading a different record,
- * a sibling control changing a shared setting, etc).
- */
-export function DecimalField({
-  value,
-  onChange,
-  slotProps,
-  ...props
-}: Omit<TextFieldProps, 'value' | 'onChange' | 'type'> & {
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-
-  useEffect(() => {
-    if (parseDecimal(text) !== value) setText(String(value));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value]);
-
-  return (
-    <TextField
-      {...props}
-      value={text}
-      onChange={(e) => {
-        // "," and "." are the same decimal separator here; always display it
-        // as "." regardless of which one was typed.
-        const raw = e.target.value.replace(',', '.');
-        setText(raw);
-        onChange(parseDecimal(raw));
-      }}
-      slotProps={{
-        ...slotProps,
-        htmlInput: { inputMode: 'decimal', ...slotProps?.htmlInput },
-      }}
-    />
   );
 }

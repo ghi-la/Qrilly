@@ -8,24 +8,29 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import ClientDialog, { type ClientRecord } from '@/components/ClientDialog';
-import { ConfirmDialog, EmptyState, Loading, PageHeader } from '@/components/ui';
+import { ConfirmDialog, EmptyState, ErrorNote, ItemList, Loading, PageHeader, focusContent } from '@/components/ui';
 import { fetcher, send } from '@/lib/client';
 
 export default function ClientsPage() {
   const { t } = useTranslation();
-  const { data, isLoading, mutate } = useSWR<ClientRecord[]>('/api/clients', fetcher);
+  const { data, error, isLoading, mutate } = useSWR<ClientRecord[]>('/api/clients', fetcher);
   const [editing, setEditing] = useState<ClientRecord | null>(null);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ClientRecord | null>(null);
 
   const remove = async () => {
     if (!pendingDelete?._id) return;
+    setDeleteError(null);
     setDeleting(true);
     try {
       await send(`/api/clients/${pendingDelete._id}`, 'DELETE');
       setPendingDelete(null);
-      void mutate();
+      await mutate();
+      focusContent();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : t('auth.somethingWentWrong'));
     } finally {
       setDeleting(false);
     }
@@ -52,6 +57,8 @@ export default function ClientsPage() {
 
       {isLoading ? (
         <Loading />
+      ) : error && !data ? (
+        <ErrorNote error={error.message} />
       ) : (data ?? []).length === 0 ? (
         <EmptyState
           title={t('clients.noClientsSavedTitle')}
@@ -63,13 +70,13 @@ export default function ClientsPage() {
           }
         />
       ) : (
-        <Stack spacing={1}>
+        <ItemList>
           {(data ?? []).map((client) => (
-            <Card key={client._id}>
+            <Card component="li" key={client._id}>
               <CardContent>
                 <Stack direction="row" spacing={2} alignItems="center">
                   <Stack sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="subtitle1" noWrap>
+                    <Typography variant="subtitle1" component="h2" noWrap>
                       {client.name}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" noWrap>
@@ -86,18 +93,24 @@ export default function ClientsPage() {
                       setEditing(client);
                       setOpen(true);
                     }}
-                    aria-label={t('clients.editClient')}
+                    aria-label={t('clients.editClient', { name: client.name })}
                   >
                     <EditIcon />
                   </IconButton>
-                  <IconButton onClick={() => setPendingDelete(client)} aria-label={t('clients.deleteClient')}>
+                  <IconButton
+                    onClick={() => {
+                      setDeleteError(null);
+                      setPendingDelete(client);
+                    }}
+                    aria-label={t('clients.deleteClient', { name: client.name })}
+                  >
                     <DeleteOutlineIcon />
                   </IconButton>
                 </Stack>
               </CardContent>
             </Card>
           ))}
-        </Stack>
+        </ItemList>
       )}
 
       <ClientDialog
@@ -108,6 +121,7 @@ export default function ClientsPage() {
       />
       <ConfirmDialog
         busy={deleting}
+        error={deleteError}
         open={Boolean(pendingDelete)}
         title={t('clients.deleteConfirmTitle')}
         message={t('clients.deleteConfirmMessage')}

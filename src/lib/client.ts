@@ -46,26 +46,33 @@ export function formatMoney(value: number, currency = 'CHF', locale = 'de-CH') {
   }
 }
 
-export function formatDate(value: string | Date, locale = 'de-CH') {
+/*
+ * Invoice and work dates are calendar dates: the same day for everyone, stored
+ * as midnight UTC. They are only ever read in UTC - reading them in local time
+ * would show the day before to anyone west of it.
+ */
+
+const DATE_FORMAT = { day: '2-digit', month: '2-digit', year: 'numeric' } as const;
+
+/** A calendar date for display. */
+export function formatDate(value: string, locale = 'de-CH') {
   if (!value) return '';
-  return new Intl.DateTimeFormat(locale, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(new Date(value));
+  return new Intl.DateTimeFormat(locale, { ...DATE_FORMAT, timeZone: 'UTC' }).format(new Date(value));
 }
 
-/** yyyy-mm-dd for <input type="date">, in local time rather than UTC. */
-export function toDateInput(value: string | Date) {
-  const d = new Date(value);
-  const offset = d.getTimezoneOffset() * 60000;
-  return new Date(d.getTime() - offset).toISOString().slice(0, 10);
+/** The local day a moment in time (an expiry, say) falls on. */
+export function formatMoment(value: string, locale = 'de-CH') {
+  return new Intl.DateTimeFormat(locale, DATE_FORMAT).format(new Date(value));
 }
 
-export function addDays(value: string | Date, days: number) {
-  const d = new Date(value);
-  d.setDate(d.getDate() + days);
-  return d;
+/** A stored calendar date as yyyy-mm-dd, for <input type="date">. */
+export const toDateInput = (value: string) => value.slice(0, 10);
+
+/** Today where the user is (or `days` from then), as yyyy-mm-dd. */
+export function dayFromToday(days = 0) {
+  const d = new Date();
+  // Date.UTC carries over month and year ends; the parts are the local ones.
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + days)).toISOString().slice(0, 10);
 }
 
 /* --------------------------------------------------- live input filtering */

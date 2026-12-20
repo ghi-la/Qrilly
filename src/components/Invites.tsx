@@ -1,12 +1,13 @@
 'use client';
 
-import { Alert, Button, Card, CardContent, IconButton, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, IconButton, Stack, TextField, Typography } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
-import { ErrorNote } from '@/components/ui';
-import { fetcher, formatDate, send } from '@/lib/client';
+import { EmailField, Form } from '@/components/form';
+import { ErrorNote, ItemList, focusContent } from '@/components/ui';
+import { fetcher, formatMoment, send } from '@/lib/client';
 
 interface PendingInvite {
   _id: string;
@@ -17,10 +18,10 @@ interface PendingInvite {
 /** Admin only: creates sign-up links to pass on, and withdraws unused ones. */
 export default function Invites() {
   const { t } = useTranslation();
-  const { data, mutate } = useSWR<PendingInvite[]>('/api/invites', fetcher);
+  const { data, error: loadError, mutate } = useSWR<PendingInvite[]>('/api/invites', fetcher);
   const [email, setEmail] = useState('');
   const [created, setCreated] = useState<{ email: string; url: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,7 +30,7 @@ export default function Invites() {
     setBusy(true);
     try {
       await action();
-      void mutate();
+      await mutate();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('auth.somethingWentWrong'));
     } finally {
@@ -37,25 +38,28 @@ export default function Invites() {
     }
   };
 
-  const invite = (event: React.FormEvent) => {
-    event.preventDefault();
-    void run(async () => {
+  const invite = () =>
+    run(async () => {
       setCreated(await send('/api/invites', 'POST', { email }));
-      setCopied(false);
+      setCopyResult(null);
       setEmail('');
     });
-  };
 
   const withdraw = (pending: PendingInvite) =>
     run(async () => {
       await send(`/api/invites/${pending._id}`, 'DELETE');
       if (created?.email === pending.email) setCreated(null);
-    });
+    }).then(focusContent);
 
   const copy = async () => {
     if (!created) return;
-    // Refused outside https; the link can still be selected by hand.
-    await navigator.clipboard?.writeText(created.url).then(() => setCopied(true), () => {});
+    try {
+      await navigator.clipboard.writeText(created.url);
+      setCopyResult('copied');
+    } catch {
+      // Refused, or missing outside https. The link can still be selected by hand.
+      setCopyResult('failed');
+    }
   };
 
   return (
@@ -68,21 +72,25 @@ export default function Invites() {
           {t('invites.description')}
         </Typography>
 
-        <ErrorNote error={error} />
+        <ErrorNote error={error ?? loadError?.message} />
 
-        <Stack component="form" onSubmit={invite} direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <TextField
+        <Form
+          onSubmit={invite}
+          key={created?.url}
+          sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: 'flex-start', gap: 2 }}
+        >
+          <EmailField
             label={t('invites.email')}
-            type="email"
+            name="invitee"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-            sx={{ flex: 1 }}
+            fullWidth
           />
-          <Button type="submit" variant="contained" disabled={busy || !email} sx={{ flexShrink: 0 }}>
+          <Button type="submit" variant="contained" disabled={busy} sx={{ flexShrink: 0 }}>
             {t('invites.create')}
           </Button>
-        </Stack>
+        </Form>
 
         {created && (
           <Alert severity="success" sx={{ mt: 2, '& .MuiAlert-message': { flex: 1, minWidth: 0 } }}>
@@ -98,33 +106,38 @@ export default function Invites() {
                 slotProps={{ htmlInput: { readOnly: true } }}
                 sx={{ flex: 1 }}
               />
-              <Button onClick={copy}>{copied ? t('invites.copied') : t('invites.copy')}</Button>
+              <Button onClick={copy}>{t('invites.copy')}</Button>
             </Stack>
+            <Box role="status">{copyResult && t(`invites.${copyResult}`)}</Box>
           </Alert>
         )}
 
         {data && data.length > 0 && (
           <Stack spacing={1} sx={{ mt: 3 }}>
-            <Typography variant="subtitle2">{t('invites.pending')}</Typography>
-            {data.map((pending) => (
-              <Stack key={pending._id} direction="row" alignItems="center" spacing={1}>
-                <Stack sx={{ flex: 1, minWidth: 0 }}>
-                  <Typography variant="body2" noWrap>
-                    {pending.email}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t('invites.expires', { date: formatDate(pending.expiresAt) })}
-                  </Typography>
+            <Typography variant="subtitle2" component="h3">
+              {t('invites.pending')}
+            </Typography>
+            <ItemList>
+              {data.map((pending) => (
+                <Stack component="li" key={pending._id} direction="row" alignItems="center" spacing={1}>
+                  <Stack sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="body2" noWrap>
+                      {pending.email}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {t('invites.expires', { date: formatMoment(pending.expiresAt) })}
+                    </Typography>
+                  </Stack>
+                  <IconButton
+                    onClick={() => withdraw(pending)}
+                    disabled={busy}
+                    aria-label={t('invites.withdraw', { email: pending.email })}
+                  >
+                    <DeleteOutlineIcon />
+                  </IconButton>
                 </Stack>
-                <IconButton
-                  onClick={() => withdraw(pending)}
-                  disabled={busy}
-                  aria-label={t('invites.withdraw', { email: pending.email })}
-                >
-                  <DeleteOutlineIcon />
-                </IconButton>
-              </Stack>
-            ))}
+              ))}
+            </ItemList>
           </Stack>
         )}
       </CardContent>

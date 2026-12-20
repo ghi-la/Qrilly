@@ -11,7 +11,7 @@ import InvoiceCard, { type InvoiceCardData } from '@/components/InvoiceCard';
 import { fetcher } from '@/lib/client';
 import { INVOICE_TTL_DAYS } from '@/lib/expiry';
 import { isSwissIban } from '@/lib/qrbill';
-import { EmptyState, Loading, PageHeader } from '@/components/ui';
+import { EmptyState, ErrorNote, ItemList, Loading, PageHeader, focusContent } from '@/components/ui';
 
 export default function DashboardPage() {
   const { t } = useTranslation();
@@ -23,13 +23,14 @@ export default function DashboardPage() {
   const needsIban = presets !== undefined && presets.length > 0 && !presets.some((p) => isSwissIban(p.iban));
   const {
     data: invoices,
+    error,
     isLoading,
     mutate: mutateInvoices,
   } = useSWR<InvoiceCardData[]>('/api/invoices?limit=6', fetcher);
 
-  const refresh = () => {
-    void mutateInvoices();
-    void mutateStats();
+  const refresh = async () => {
+    await Promise.all([mutateInvoices(), mutateStats()]);
+    focusContent();
   };
 
   const cards = [
@@ -93,7 +94,7 @@ export default function DashboardPage() {
                 <Typography variant="overline" color="text.secondary">
                   {card.label}
                 </Typography>
-                <Typography variant="h5" sx={{ mt: 0.5 }}>
+                <Typography variant="h5" component="p" sx={{ mt: 0.5 }}>
                   {card.value}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">
@@ -111,6 +112,8 @@ export default function DashboardPage() {
 
       {isLoading ? (
         <Loading />
+      ) : error && !invoices ? (
+        <ErrorNote error={error.message} />
       ) : (invoices ?? []).length === 0 ? (
         <EmptyState
           title={t('dashboard.noInvoicesYet')}
@@ -122,16 +125,13 @@ export default function DashboardPage() {
           }
         />
       ) : (
-        <Stack spacing={1}>
+        <ItemList>
           {(invoices ?? []).map((invoice) => (
-            <InvoiceCard
-              key={invoice._id}
-              invoice={invoice}
-              onChanged={refresh}
-              showDueDate={false}
-            />
+            <li key={invoice._id}>
+              <InvoiceCard invoice={invoice} onChanged={refresh} showDueDate={false} headingLevel="h3" />
+            </li>
           ))}
-        </Stack>
+        </ItemList>
       )}
     </>
   );

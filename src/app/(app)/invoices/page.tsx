@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, IconButton, MenuItem, Stack, TextField, Tooltip } from '@mui/material';
+import { Box, Button, IconButton, MenuItem, Stack, TextField, Tooltip } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -11,7 +11,7 @@ import useSWR from 'swr';
 import InvoiceCard, { type InvoiceCardData } from '@/components/InvoiceCard';
 import { fetcher } from '@/lib/client';
 import { INVOICE_TTL_DAYS } from '@/lib/expiry';
-import { EmptyState, Loading, PageHeader } from '@/components/ui';
+import { EmptyState, ErrorNote, ItemList, Loading, PageHeader, focusContent } from '@/components/ui';
 
 type SortField = 'created' | 'client' | 'company' | 'amount' | 'number';
 
@@ -46,16 +46,15 @@ export default function InvoicesPage() {
     { value: 'number', label: t('invoices.sortFields.number') },
   ];
 
-  const { data, isLoading, mutate } = useSWR<InvoiceCardData[]>(
-    search ? `/api/invoices?${new URLSearchParams({ q: search })}` : '/api/invoices',
-    fetcher,
-  );
+  const { data, error, isLoading, mutate } = useSWR<InvoiceCardData[]>('/api/invoices', fetcher);
 
   const sorted = useMemo(() => {
-    const rows = [...(data ?? [])].sort((a, b) => compare(a, b, sortField));
-    if (sortDir === 'desc') rows.reverse();
-    return rows;
-  }, [data, sortField, sortDir]);
+    const query = search.trim().toLowerCase();
+    const rows = (data ?? [])
+      .filter((invoice) => `${invoice.number}\n${invoice.debtor?.name ?? ''}`.toLowerCase().includes(query))
+      .toSorted((a, b) => compare(a, b, sortField));
+    return sortDir === 'desc' ? rows.toReversed() : rows;
+  }, [data, search, sortField, sortDir]);
 
   return (
     <>
@@ -69,42 +68,49 @@ export default function InvoicesPage() {
         }
       />
 
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 3 }}>
-        <TextField
-          label={t('invoices.search')}
-          placeholder={t('invoices.searchPlaceholder')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          fullWidth
-        />
-        <Stack direction="row" spacing={1} sx={{ minWidth: { sm: 220 } }}>
+      <Box component="search">
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 3 }}>
           <TextField
-            select
-            label={t('invoices.sortBy')}
-            value={sortField}
-            onChange={(e) => setSortField(e.target.value as SortField)}
+            type="search"
+            name="q"
+            label={t('invoices.search')}
+            placeholder={t('invoices.searchPlaceholder')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            slotProps={{ htmlInput: { enterKeyHint: 'search', spellCheck: false } }}
             fullWidth
-          >
-            {SORT_FIELDS.map((option) => (
-              <MenuItem key={option.value} value={option.value}>
-                {option.label}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Tooltip title={sortDir === 'asc' ? t('invoices.ascending') : t('invoices.descending')}>
-            <IconButton
-              onClick={() => setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'))}
-              aria-label={t('invoices.toggleSortDirection')}
-              sx={{ flexShrink: 0 }}
+          />
+          <Stack direction="row" spacing={1} sx={{ minWidth: { sm: 220 } }}>
+            <TextField
+              select
+              label={t('invoices.sortBy')}
+              value={sortField}
+              onChange={(e) => setSortField(e.target.value as SortField)}
+              fullWidth
             >
-              {sortDir === 'asc' ? <ArrowUpwardIcon /> : <ArrowDownwardIcon />}
-            </IconButton>
-          </Tooltip>
+              {SORT_FIELDS.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  {option.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            <Tooltip title={sortDir === 'asc' ? t('invoices.ascending') : t('invoices.descending')}>
+              <IconButton
+                onClick={() => setSortDir((dir) => (dir === 'asc' ? 'desc' : 'asc'))}
+                aria-label={`${t('invoices.toggleSortDirection')} (${sortDir === 'asc' ? t('invoices.ascending') : t('invoices.descending')})`}
+                sx={{ flexShrink: 0 }}
+              >
+                {sortDir === 'asc' ? <ArrowUpwardIcon /> : <ArrowDownwardIcon />}
+              </IconButton>
+            </Tooltip>
+          </Stack>
         </Stack>
-      </Stack>
+      </Box>
 
       {isLoading ? (
         <Loading />
+      ) : error && !data ? (
+        <ErrorNote error={error.message} />
       ) : sorted.length === 0 ? (
         <EmptyState
           title={t('invoices.nothingHereTitle')}
@@ -120,11 +126,13 @@ export default function InvoicesPage() {
           }
         />
       ) : (
-        <Stack spacing={1}>
+        <ItemList>
           {sorted.map((invoice) => (
-            <InvoiceCard key={invoice._id} invoice={invoice} onChanged={() => mutate()} />
+            <li key={invoice._id}>
+              <InvoiceCard invoice={invoice} onChanged={() => mutate().then(focusContent)} />
+            </li>
           ))}
-        </Stack>
+        </ItemList>
       )}
     </>
   );

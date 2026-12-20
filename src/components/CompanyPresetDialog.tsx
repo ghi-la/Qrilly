@@ -16,7 +16,6 @@ import {
   Paper,
   Stack,
   Switch,
-  TextField,
   Typography,
   useMediaQuery,
   useTheme,
@@ -24,16 +23,15 @@ import {
 import Grid from '@mui/material/Grid2';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
-import { digitsOnly, fetcher, houseNumberChars, ibanChars, send, withoutDigits } from '@/lib/client';
-import { DecimalField } from './ui';
+import { fetcher, ibanChars, send } from '@/lib/client';
+import { AddressFields, DecimalField, EmailField, Field, Form } from './form';
 import {
   CURRENCIES,
   QR_LANGUAGES,
   formatIban,
-  hasZipAndCity,
   isQrIban,
   isSwissIban,
   normalizeIban,
@@ -124,6 +122,7 @@ export default function CompanyPresetDialog({
   const [form, setForm] = useState<CompanyPresetRecord>(blankCompanyPreset);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const logoInput = useRef<HTMLInputElement>(null);
   // A new preset starts in the app's language; editing an existing one never
   // touches its already-chosen language.
   const { data: settings } = useSWR<{ language: QrLanguage }>('/api/settings', fetcher);
@@ -232,411 +231,385 @@ export default function CompanyPresetDialog({
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={fullScreen}>
-      <DialogTitle>{preset?._id ? t('companyPresetDialog.editTitle') : t('companyPresetDialog.newTitle')}</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={3}>
-          {error && <Alert severity="error">{error}</Alert>}
+      <Form onSubmit={save} sx={{ display: 'contents' }}>
+        <DialogTitle>{preset?._id ? t('companyPresetDialog.editTitle') : t('companyPresetDialog.newTitle')}</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={3}>
+            {error && <Alert severity="error">{error}</Alert>}
 
-          <Grid container spacing={2}>
-            <Grid size={{ xs: 12, md: 8 }}>
-              <TextField
-                label={t('companyPresetDialog.presetName')}
-                value={form.name}
-                onChange={(e) => update({ name: e.target.value })}
-                helperText={t('companyPresetDialog.presetNameHelper')}
-                required
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 12, md: 4 }}>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={form.isDefault}
-                    // The default moves by choosing another preset, not by leaving none.
-                    disabled={preset?.isDefault}
-                    onChange={(e) => update({ isDefault: e.target.checked })}
-                  />
-                }
-                label={t('companyPresetDialog.useByDefault')}
-              />
-            </Grid>
-
-            <Grid size={12}>
-              <Stack direction="row" spacing={2} alignItems="center">
-                <Avatar
-                  src={form.logoFileId ? `/api/files/${form.logoFileId}` : undefined}
-                  variant="rounded"
-                  sx={{ width: 64, height: 64, bgcolor: 'action.hover' }}
-                >
-                  {form.name.slice(0, 1).toUpperCase()}
-                </Avatar>
-                <Box>
-                  <Button component="label" size="small" variant="outlined">
-                    {t('companyPresetDialog.uploadLogo')}
-                    <input
-                      hidden
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) void uploadLogo(file);
-                      }}
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, md: 8 }}>
+                <Field
+                  name="presetName"
+                  label={t('companyPresetDialog.presetName')}
+                  value={form.name}
+                  onChange={(e) => update({ name: e.target.value })}
+                  helperText={t('companyPresetDialog.presetNameHelper')}
+                  required
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={{ xs: 12, md: 4 }}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={form.isDefault}
+                      // The default moves by choosing another preset, not by leaving none.
+                      disabled={preset?.isDefault}
+                      onChange={(e) => update({ isDefault: e.target.checked })}
                     />
-                  </Button>
-                  {form.logoFileId && (
-                    <Button size="small" onClick={() => update({ logoFileId: null })} sx={{ ml: 1 }}>
-                      {t('companyPresetDialog.removeLogo')}
+                  }
+                  label={t('companyPresetDialog.useByDefault')}
+                />
+              </Grid>
+
+              <Grid size={12}>
+                <Stack direction="row" spacing={2} alignItems="center">
+                  <Avatar
+                    alt=""
+                    src={form.logoFileId ? `/api/files/${form.logoFileId}` : undefined}
+                    variant="rounded"
+                    sx={{ width: 64, height: 64, bgcolor: 'action.hover' }}
+                  >
+                    {form.name.slice(0, 1).toUpperCase()}
+                  </Avatar>
+                  <Box>
+                    <Button size="small" variant="outlined" onClick={() => logoInput.current?.click()}>
+                      {t('companyPresetDialog.uploadLogo')}
                     </Button>
-                  )}
-                  <Typography variant="caption" display="block" color="text.secondary">
-                    {t('companyPresetDialog.logoHint')}
-                  </Typography>
-                </Box>
-              </Stack>
+                    <input
+                        ref={logoInput}
+                        hidden
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void uploadLogo(file);
+                          // So picking the same file again still counts as a change.
+                          e.target.value = '';
+                        }}
+                      />
+                    {form.logoFileId && (
+                      <Button size="small" onClick={() => update({ logoFileId: null })} sx={{ ml: 1 }}>
+                        {t('companyPresetDialog.removeLogo')}
+                      </Button>
+                    )}
+                    <Typography variant="caption" display="block" color="text.secondary">
+                      {t('companyPresetDialog.logoHint')}
+                    </Typography>
+                  </Box>
+                </Stack>
+              </Grid>
             </Grid>
-          </Grid>
 
-          <Divider textAlign="left">
-            <Typography variant="overline">{t('companyPresetDialog.creditorSection')}</Typography>
-          </Divider>
+            <Divider textAlign="left">
+              <Typography variant="overline" component="h3">{t('companyPresetDialog.creditorSection')}</Typography>
+            </Divider>
 
-          <Grid container spacing={2}>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                label={t('companyPresetDialog.businessOrPerson')}
-                value={form.creditor.name}
-                onChange={(e) =>
-                  update({ creditor: { ...form.creditor, name: e.target.value } })
-                }
-                required
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                label={t('companyPresetDialog.email')}
-                type="email"
-                value={form.creditor.email}
-                onChange={(e) => update({ creditor: { ...form.creditor, email: e.target.value } })}
-                helperText={t('companyPresetDialog.emailHelper')}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 8, md: 5 }}>
-              <TextField
-                label={t('companyPresetDialog.street')}
-                value={form.creditor.address.street}
-                onChange={(e) => updateAddress({ street: e.target.value })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 4, md: 2 }}>
-              <TextField
-                label={t('companyPresetDialog.buildingNumber')}
-                value={form.creditor.address.buildingNumber}
-                onChange={(e) => updateAddress({ buildingNumber: houseNumberChars(e.target.value) })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 4, md: 2 }}>
-              <TextField
-                label={t('companyPresetDialog.zip')}
-                value={form.creditor.address.zip}
-                onChange={(e) => updateAddress({ zip: digitsOnly(e.target.value, 4) })}
-                slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }}
-                required
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 8, md: 3 }}>
-              <TextField
-                label={t('companyPresetDialog.city')}
-                value={form.creditor.address.city}
-                onChange={(e) => updateAddress({ city: withoutDigits(e.target.value) })}
-                required
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                label={t('companyPresetDialog.ibanLabel')}
-                value={form.iban}
-                onChange={(e) => updateIban(ibanChars(e.target.value))}
-                error={!ibanValid}
-                helperText={
-                  !ibanValid
-                    ? t('companyPresetDialog.ibanInvalid')
-                    : form.iban
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <Field
+                  name="organization"
+                  autoComplete="organization"
+                  label={t('companyPresetDialog.businessOrPerson')}
+                  value={form.creditor.name}
+                  onChange={(e) =>
+                    update({ creditor: { ...form.creditor, name: e.target.value } })
+                  }
+                  required
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <EmailField
+                  autoComplete="email"
+                  label={t('companyPresetDialog.email')}
+                  value={form.creditor.email}
+                  onChange={(e) => update({ creditor: { ...form.creditor, email: e.target.value } })}
+                  helperText={t('companyPresetDialog.emailHelper')}
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={12}>
+                <AddressFields value={form.creditor.address} onChange={updateAddress} required own />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <Field
+                  label={t('companyPresetDialog.ibanLabel')}
+                  value={form.iban}
+                  onChange={(e) => updateIban(ibanChars(e.target.value))}
+                  name="iban"
+                  customError={ibanValid ? '' : t('companyPresetDialog.ibanInvalid')}
+                  helperText={
+                    form.iban
                       ? qrIban
                         ? t('companyPresetDialog.ibanHintQr', { iban: formatIban(form.iban) })
                         : formatIban(form.iban)
                       : t('companyPresetDialog.ibanHintDefault')
-                }
-                required
-                fullWidth
-              />
+                  }
+                  slotProps={{ htmlInput: { spellCheck: false, autoCorrect: 'off' } }}
+                  required
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <Field
+                  label={t('companyPresetDialog.vatNumber')}
+                  value={form.vatNumber}
+                  onChange={(e) => update({ vatNumber: e.target.value })}
+                  placeholder="CHE-123.456.789 MWST"
+                  fullWidth
+                />
+              </Grid>
             </Grid>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
-                label={t('companyPresetDialog.vatNumber')}
-                value={form.vatNumber}
-                onChange={(e) => update({ vatNumber: e.target.value })}
-                placeholder="CHE-123.456.789 MWST"
-                fullWidth
-              />
-            </Grid>
-          </Grid>
 
-          <Divider textAlign="left">
-            <Typography variant="overline">{t('companyPresetDialog.invoiceDefaultsSection')}</Typography>
-          </Divider>
+            <Divider textAlign="left">
+              <Typography variant="overline" component="h3">{t('companyPresetDialog.invoiceDefaultsSection')}</Typography>
+            </Divider>
 
-          <Grid container spacing={2}>
-            <Grid size={{ xs: 6, md: 3 }}>
-              <TextField
-                select
-                label={t('companyPresetDialog.referenceType')}
-                value={form.referenceType}
-                onChange={(e) => update({ referenceType: e.target.value as CompanyPresetRecord['referenceType'] })}
-                disabled={qrIban}
-                helperText={
-                  qrIban
-                    ? t('companyPresetDialog.referenceTypeHintQrIban')
-                    : !ibanValid || !form.iban
-                      ? undefined
-                      : t('companyPresetDialog.referenceTypeHintOther')
-                }
-                fullWidth
-              >
-                <MenuItem value="QRR" disabled={!qrIban}>
-                  {t('companyPresetDialog.referenceQrr')}
-                </MenuItem>
-                <MenuItem value="SCOR" disabled={qrIban}>
-                  {t('companyPresetDialog.referenceScor')}
-                </MenuItem>
-                <MenuItem value="NON" disabled={qrIban}>
-                  {t('companyPresetDialog.referenceNone')}
-                </MenuItem>
-              </TextField>
-            </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
-              <TextField
-                select
-                label={t('companyPresetDialog.currency')}
-                value={form.currency}
-                onChange={(e) => update({ currency: e.target.value as 'CHF' | 'EUR' })}
-                fullWidth
-              >
-                {CURRENCIES.map((currency) => (
-                  <MenuItem key={currency} value={currency}>
-                    {currency}
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 6, md: 3 }}>
+                <Field
+                  select
+                  label={t('companyPresetDialog.referenceType')}
+                  value={form.referenceType}
+                  onChange={(e) => update({ referenceType: e.target.value as CompanyPresetRecord['referenceType'] })}
+                  disabled={qrIban}
+                  helperText={
+                    qrIban
+                      ? t('companyPresetDialog.referenceTypeHintQrIban')
+                      : !ibanValid || !form.iban
+                        ? undefined
+                        : t('companyPresetDialog.referenceTypeHintOther')
+                  }
+                  fullWidth
+                >
+                  <MenuItem value="QRR" disabled={!qrIban}>
+                    {t('companyPresetDialog.referenceQrr')}
                   </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
-              <TextField
-                select
-                label={t('companyPresetDialog.language')}
-                value={form.qrLanguage}
-                onChange={(e) => update({ qrLanguage: e.target.value as CompanyPresetRecord['qrLanguage'] })}
-                helperText={t('companyPresetDialog.languageHelper')}
-                fullWidth
-              >
-                {QR_LANGUAGES.map((language) => (
-                  <MenuItem key={language} value={language}>
-                    {language}
+                  <MenuItem value="SCOR" disabled={qrIban}>
+                    {t('companyPresetDialog.referenceScor')}
                   </MenuItem>
-                ))}
-              </TextField>
-            </Grid>
-            <Grid size={{ xs: 6, md: 3 }}>
-              <TextField
-                select
-                label={t('companyPresetDialog.defaultVat')}
-                value={form.defaultVatRate}
-                onChange={(e) => update({ defaultVatRate: Number(e.target.value) })}
-                fullWidth
-              >
-                {VAT_RATES.map((rate) => (
-                  <MenuItem key={rate} value={rate}>
-                    {rate}%
+                  <MenuItem value="NON" disabled={qrIban}>
+                    {t('companyPresetDialog.referenceNone')}
                   </MenuItem>
-                ))}
-              </TextField>
+                </Field>
+              </Grid>
+              <Grid size={{ xs: 6, md: 3 }}>
+                <Field
+                  select
+                  label={t('companyPresetDialog.currency')}
+                  value={form.currency}
+                  onChange={(e) => update({ currency: e.target.value as 'CHF' | 'EUR' })}
+                  fullWidth
+                >
+                  {CURRENCIES.map((currency) => (
+                    <MenuItem key={currency} value={currency}>
+                      {currency}
+                    </MenuItem>
+                  ))}
+                </Field>
+              </Grid>
+              <Grid size={{ xs: 6, md: 3 }}>
+                <Field
+                  select
+                  label={t('companyPresetDialog.language')}
+                  value={form.qrLanguage}
+                  onChange={(e) => update({ qrLanguage: e.target.value as CompanyPresetRecord['qrLanguage'] })}
+                  helperText={t('companyPresetDialog.languageHelper')}
+                  fullWidth
+                >
+                  {QR_LANGUAGES.map((language) => (
+                    <MenuItem key={language} value={language}>
+                      {language}
+                    </MenuItem>
+                  ))}
+                </Field>
+              </Grid>
+              <Grid size={{ xs: 6, md: 3 }}>
+                <Field
+                  select
+                  label={t('companyPresetDialog.defaultVat')}
+                  value={form.defaultVatRate}
+                  onChange={(e) => update({ defaultVatRate: Number(e.target.value) })}
+                  fullWidth
+                >
+                  {VAT_RATES.map((rate) => (
+                    <MenuItem key={rate} value={rate}>
+                      {rate}%
+                    </MenuItem>
+                  ))}
+                </Field>
+              </Grid>
+
+              <Grid size={{ xs: 6, md: 4 }}>
+                <Field
+                  label={t('companyPresetDialog.numberPrefix')}
+                  value={form.invoicePrefix}
+                  onChange={(e) => update({ invoicePrefix: e.target.value })}
+                  helperText={t('companyPresetDialog.numberPrefixHelper', {
+                    next: `${form.invoicePrefix}${String(form.nextNumber).padStart(4, '0')}`,
+                  })}
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={{ xs: 6, md: 4 }}>
+                <Field
+                  label={t('companyPresetDialog.nextNumber')}
+                  type="number"
+                  slotProps={{ htmlInput: { min: 1, step: 1 } }}
+                  required
+                  value={form.nextNumber}
+                  onChange={(e) => update({ nextNumber: Number(e.target.value) })}
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={{ xs: 12, md: 4 }}>
+                <Field
+                  label={t('companyPresetDialog.paymentTermDays')}
+                  type="number"
+                  slotProps={{ htmlInput: { min: 0, max: 365, step: 1 } }}
+                  required
+                  value={form.paymentTermDays}
+                  onChange={(e) => update({ paymentTermDays: Number(e.target.value) })}
+                  fullWidth
+                />
+              </Grid>
+
+              <Grid size={{ xs: 12, md: 6 }}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={form.vatIncluded}
+                      onChange={(e) => update({ vatIncluded: e.target.checked })}
+                    />
+                  }
+                  label={t('companyPresetDialog.pricesIncludeVat')}
+                />
+              </Grid>
+              <Grid size={{ xs: 12, md: 6 }}>
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={form.roundTo5Cents}
+                      onChange={(e) => update({ roundTo5Cents: e.target.checked })}
+                    />
+                  }
+                  label={t('companyPresetDialog.roundTotals')}
+                />
+              </Grid>
+
+              <Grid size={12}>
+                <Field
+                  label={t('companyPresetDialog.footerNote')}
+                  value={form.footerNote}
+                  onChange={(e) => update({ footerNote: e.target.value })}
+                  multiline
+                  minRows={2}
+                  helperText={t('companyPresetDialog.footerNoteHelper')}
+                  fullWidth
+                />
+              </Grid>
             </Grid>
 
-            <Grid size={{ xs: 6, md: 4 }}>
-              <TextField
-                label={t('companyPresetDialog.numberPrefix')}
-                value={form.invoicePrefix}
-                onChange={(e) => update({ invoicePrefix: e.target.value })}
-                helperText={t('companyPresetDialog.numberPrefixHelper', {
-                  next: `${form.invoicePrefix}${String(form.nextNumber).padStart(4, '0')}`,
-                })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 6, md: 4 }}>
-              <TextField
-                label={t('companyPresetDialog.nextNumber')}
-                type="number"
-                value={form.nextNumber}
-                onChange={(e) => update({ nextNumber: Number(e.target.value) })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 12, md: 4 }}>
-              <TextField
-                label={t('companyPresetDialog.paymentTermDays')}
-                type="number"
-                value={form.paymentTermDays}
-                onChange={(e) => update({ paymentTermDays: Number(e.target.value) })}
-                fullWidth
-              />
-            </Grid>
-
-            <Grid size={{ xs: 12, md: 6 }}>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={form.vatIncluded}
-                    onChange={(e) => update({ vatIncluded: e.target.checked })}
-                  />
-                }
-                label={t('companyPresetDialog.pricesIncludeVat')}
-              />
-            </Grid>
-            <Grid size={{ xs: 12, md: 6 }}>
-              <FormControlLabel
-                control={
-                  <Switch
-                    checked={form.roundTo5Cents}
-                    onChange={(e) => update({ roundTo5Cents: e.target.checked })}
-                  />
-                }
-                label={t('companyPresetDialog.roundTotals')}
-              />
-            </Grid>
-
-            <Grid size={12}>
-              <TextField
-                label={t('companyPresetDialog.footerNote')}
-                value={form.footerNote}
-                onChange={(e) => update({ footerNote: e.target.value })}
-                multiline
-                minRows={2}
-                helperText={t('companyPresetDialog.footerNoteHelper')}
-                fullWidth
-              />
-            </Grid>
-          </Grid>
-
-          <Divider textAlign="left">
-            <Typography variant="overline">{t('companyPresetDialog.lineItemGroupsSection')}</Typography>
-          </Divider>
-
-          <Stack spacing={1.5}>
-            <Typography variant="body2" color="text.secondary">
-              {t('companyPresetDialog.lineItemGroupsIntro')}
-            </Typography>
+            <Divider textAlign="left">
+              <Typography variant="overline" component="h3">{t('companyPresetDialog.lineItemGroupsSection')}</Typography>
+            </Divider>
 
             <Stack spacing={1.5}>
-              {form.lineGroups.map((group, index) => (
-                <Paper key={index} variant="outlined" sx={{ p: 1.5 }}>
-                  <Grid container spacing={1.5} alignItems="center">
-                    <Grid size={{ xs: 12, sm: 5 }}>
-                      <TextField
-                        label={t('companyPresetDialog.groupName')}
-                        placeholder={t('companyPresetDialog.groupNamePlaceholder')}
-                        value={group.name}
-                        onChange={(e) => updateLineGroup(index, { name: e.target.value })}
-                        fullWidth
-                      />
+              <Typography variant="body2" color="text.secondary">
+                {t('companyPresetDialog.lineItemGroupsIntro')}
+              </Typography>
+
+              <Stack spacing={1.5}>
+                {form.lineGroups.map((group, index) => (
+                  <Paper key={index} variant="outlined" sx={{ p: 1.5 }}>
+                    <Grid container spacing={1.5} alignItems="center">
+                      <Grid size={{ xs: 12, sm: 5 }}>
+                        <Field
+                          label={t('companyPresetDialog.groupName')}
+                          placeholder={t('companyPresetDialog.groupNamePlaceholder')}
+                          value={group.name}
+                          required
+                          onChange={(e) => updateLineGroup(index, { name: e.target.value })}
+                          fullWidth
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 4, sm: 2 }}>
+                        <Field
+                          select
+                          label={t('companyPresetDialog.unit')}
+                          value={group.unit}
+                          onChange={(e) => updateLineGroup(index, { unit: e.target.value })}
+                          fullWidth
+                        >
+                          {[...new Set([group.unit, ...UNIT_SUGGESTIONS])]
+                            .filter(Boolean)
+                            .map((unit) => (
+                              <MenuItem key={unit} value={unit}>
+                                {unit}
+                              </MenuItem>
+                            ))}
+                        </Field>
+                      </Grid>
+                      <Grid size={{ xs: 4, sm: 2 }}>
+                        <DecimalField
+                          label={t('companyPresetDialog.unitPrice')}
+                          value={group.unitPrice}
+                          onChange={(value) => updateLineGroup(index, { unitPrice: value })}
+                          fullWidth
+                        />
+                      </Grid>
+                      <Grid size={{ xs: 3, sm: 2 }}>
+                        <Field
+                          select
+                          label={t('companyPresetDialog.vat')}
+                          value={group.vatRate}
+                          onChange={(e) => updateLineGroup(index, { vatRate: Number(e.target.value) })}
+                          fullWidth
+                        >
+                          {[...new Set([group.vatRate, ...VAT_RATES])]
+                            .sort((a, b) => a - b)
+                            .map((rate) => (
+                              <MenuItem key={rate} value={rate}>
+                                {rate}%
+                              </MenuItem>
+                            ))}
+                        </Field>
+                      </Grid>
+                      <Grid size={{ xs: 1 }} sx={{ textAlign: 'right' }}>
+                        <IconButton onClick={() => removeLineGroup(index)} aria-label={t('invoiceEditor.removeGroup', { name: group.name || index + 1 })}>
+                          <DeleteOutlineIcon />
+                        </IconButton>
+                      </Grid>
                     </Grid>
-                    <Grid size={{ xs: 4, sm: 2 }}>
-                      <TextField
-                        select
-                        label={t('companyPresetDialog.unit')}
-                        value={group.unit}
-                        onChange={(e) => updateLineGroup(index, { unit: e.target.value })}
-                        fullWidth
-                      >
-                        {[...new Set([group.unit, ...UNIT_SUGGESTIONS])]
-                          .filter(Boolean)
-                          .map((unit) => (
-                            <MenuItem key={unit} value={unit}>
-                              {unit}
-                            </MenuItem>
-                          ))}
-                      </TextField>
-                    </Grid>
-                    <Grid size={{ xs: 4, sm: 2 }}>
-                      <DecimalField
-                        label={t('companyPresetDialog.unitPrice')}
-                        value={group.unitPrice}
-                        onChange={(value) => updateLineGroup(index, { unitPrice: value })}
-                        fullWidth
-                      />
-                    </Grid>
-                    <Grid size={{ xs: 3, sm: 2 }}>
-                      <TextField
-                        select
-                        label={t('companyPresetDialog.vat')}
-                        value={group.vatRate}
-                        onChange={(e) => updateLineGroup(index, { vatRate: Number(e.target.value) })}
-                        fullWidth
-                      >
-                        {[...new Set([group.vatRate, ...VAT_RATES])]
-                          .sort((a, b) => a - b)
-                          .map((rate) => (
-                            <MenuItem key={rate} value={rate}>
-                              {rate}%
-                            </MenuItem>
-                          ))}
-                      </TextField>
-                    </Grid>
-                    <Grid size={{ xs: 1 }} sx={{ textAlign: 'right' }}>
-                      <IconButton onClick={() => removeLineGroup(index)} aria-label={t('invoiceEditor.removeGroup')}>
-                        <DeleteOutlineIcon />
-                      </IconButton>
-                    </Grid>
-                  </Grid>
-                </Paper>
-              ))}
+                  </Paper>
+                ))}
+              </Stack>
+
+              <Button
+                startIcon={<AddIcon />}
+                variant="outlined"
+                onClick={addLineGroup}
+                sx={{ alignSelf: 'flex-start' }}
+              >
+                {t('companyPresetDialog.addGroup')}
+              </Button>
             </Stack>
 
-            <Button
-              startIcon={<AddIcon />}
-              variant="outlined"
-              onClick={addLineGroup}
-              sx={{ alignSelf: 'flex-start' }}
-            >
-              {t('companyPresetDialog.addGroup')}
-            </Button>
           </Stack>
-
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button
-          variant="contained"
-          onClick={save}
-          disabled={
-            busy ||
-            !form.name ||
-            !form.creditor.name ||
-            !hasZipAndCity(form.creditor.address) ||
-            !ibanValid ||
-            !form.iban ||
-            form.lineGroups.some((group) => !group.name.trim())
-          }
-        >
-          {busy ? t('common.saving') : t('companyPresetDialog.save')}
-        </Button>
-      </DialogActions>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={busy}
+          >
+            {busy ? t('common.saving') : t('companyPresetDialog.save')}
+          </Button>
+        </DialogActions>
+      </Form>
     </Dialog>
   );
 }

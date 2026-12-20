@@ -82,9 +82,13 @@ const quantity = (value: number) =>
   new Intl.NumberFormat('de-CH', { maximumFractionDigits: 3 }).format(value);
 
 const date = (value: Date | string) =>
-  new Intl.DateTimeFormat('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(
-    new Date(value),
-  );
+  // Calendar dates are stored as midnight UTC; the server's own zone is irrelevant.
+  new Intl.DateTimeFormat('de-CH', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(value));
 
 export async function renderInvoicePdf(
   invoice: RenderableInvoice,

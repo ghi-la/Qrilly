@@ -64,8 +64,8 @@ export default function DeleteInvoiceDialog({
         <DialogContentText sx={{ mb: 2 }}>{t('invoices.deleteMessage')}</DialogContentText>
 
         {(invoice.entryCount ?? 0) > 0 && (
-          <FormControl>
-            <FormLabel>{t('invoices.hoursHeading')}</FormLabel>
+          <FormControl component="fieldset">
+            <FormLabel component="legend">{t('invoices.hoursHeading')}</FormLabel>
             <RadioGroup value={hours} onChange={(e) => setHours(e.target.value as 'delete' | 'unbill')}>
               <FormControlLabel value="unbill" control={<Radio size="small" />} label={t('invoices.hoursUnbill')} />
               <FormControlLabel value="delete" control={<Radio size="small" />} label={t('invoices.hoursDelete')} />

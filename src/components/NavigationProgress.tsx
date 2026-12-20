@@ -2,6 +2,7 @@
 
 import { LinearProgress } from '@mui/material';
 import { usePathname, useSearchParams } from 'next/navigation';
+import { useTranslation } from 'react-i18next';
 import { Suspense, useEffect, useState } from 'react';
 
 /**
@@ -12,6 +13,7 @@ import { Suspense, useEffect, useState } from 'react';
 function Bar() {
   const pathname = usePathname();
   const search = useSearchParams().toString();
+  const { t } = useTranslation();
   const [pending, setPending] = useState(false);
 
   useEffect(() => setPending(false), [pathname, search]);
@@ -34,6 +36,7 @@ function Bar() {
   if (!pending) return null;
   return (
     <LinearProgress
+      aria-label={t('common.loading')}
       sx={{ position: 'fixed', top: 0, left: 0, right: 0, height: 3, zIndex: (t) => t.zIndex.tooltip + 1 }}
     />
   );

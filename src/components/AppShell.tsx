@@ -9,7 +9,9 @@ import {
   Drawer,
   Fab,
   IconButton,
+  Link as MuiLink,
   List,
+  ListItem,
   ListItemButton,
   ListItemIcon,
   ListItemText,
@@ -17,6 +19,8 @@ import {
   Toolbar,
   Tooltip,
   Typography,
+  useColorScheme,
+  useMediaQuery,
 } from '@mui/material';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AddIcon from '@mui/icons-material/Add';
@@ -30,21 +34,22 @@ import SettingsIcon from '@mui/icons-material/Settings';
 import SpaceDashboardIcon from '@mui/icons-material/SpaceDashboard';
 import Image from 'next/image';
 import Link from 'next/link';
+import { visuallyHidden } from './form';
 import NavigationProgress from './NavigationProgress';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
-import { useColorMode } from '@/app/providers';
 import { fetcher } from '@/lib/client';
 import { isSupportedLanguage, switchLanguage } from '@/lib/i18n';
 import type { QrLanguage } from '@/lib/qrbill';
 
-const WIDTH = 232;
+export const SIDEBAR_WIDTH = 232;
 // Height of the mobile bottom navigation bar - also used to keep other fixed
-// bottom elements (InvoiceEditor's save bar) from sitting under it.
-export const BOTTOM_BAR_HEIGHT = 56;
+// bottom elements (InvoiceEditor's save bar) from sitting under it. In rem, so it grows with
+// the text inside it.
+export const BOTTOM_BAR_HEIGHT = '3.5rem';
 
 export default function AppShell({
   children,
@@ -54,8 +59,14 @@ export default function AppShell({
   userName: string;
 }) {
   const pathname = usePathname();
-  const { mode, toggle } = useColorMode();
+  const { colorScheme, setMode } = useColorScheme();
+  const otherScheme = colorScheme === 'dark' ? 'light' : 'dark';
+  // Going back to what the system uses means following it again, rather than
+  // pinning that choice against later changes.
+  const systemScheme = useMediaQuery('(prefers-color-scheme: dark)') ? 'dark' : 'light';
+  const toggleScheme = () => setMode(otherScheme === systemScheme ? 'system' : otherScheme);
   const { t, i18n } = useTranslation();
+  const schemeLabel = otherScheme === 'dark' ? t('nav.darkMode') : t('nav.lightMode');
   const [open, setOpen] = useState(false);
 
   // The signed-in user's saved language is authoritative - once it loads, it
@@ -93,43 +104,61 @@ export default function AppShell({
   const hasFixedEditorFooter = pathname.startsWith('/invoices/');
 
   const nav = (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <Box component="nav" aria-label={t('nav.main')} sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       <Toolbar sx={{ px: 2, gap: 1 }}>
         <Image src="/logo.png" alt="" width={28} height={28} priority />
-        <Typography variant="h6" color="primary" fontWeight={800}>
+        <Typography variant="h6" component="p" color="primary" fontWeight={800}>
           Qrilly
         </Typography>
       </Toolbar>
       <Divider />
       <List sx={{ flex: 1, px: 1, py: 1 }}>
         {NAV.map((item) => (
-          <ListItemButton
-            key={item.href}
-            component={Link}
-            href={item.href}
-            selected={pathname === item.href || pathname.startsWith(`${item.href}/`)}
-            onClick={() => setOpen(false)}
-            sx={{ borderRadius: 2, mb: 0.5 }}
-          >
-            <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
-            <ListItemText primary={item.label} />
-          </ListItemButton>
+          <ListItem key={item.href} disablePadding sx={{ mb: 0.5 }}>
+            <ListItemButton
+              component={Link}
+              href={item.href}
+              selected={pathname === item.href || pathname.startsWith(`${item.href}/`)}
+              aria-current={pathname === item.href ? 'page' : undefined}
+              onClick={() => setOpen(false)}
+              sx={{ borderRadius: 2 }}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
+              <ListItemText primary={item.label} />
+            </ListItemButton>
+          </ListItem>
         ))}
       </List>
       <Divider />
-      <List sx={{ px: 1, py: 1 }}>
-        <ListItemButton onClick={() => signOut({ callbackUrl: '/' })} sx={{ borderRadius: 2 }}>
+      <Box sx={{ px: 1, py: 1 }}>
+        <ListItemButton component="button" onClick={() => signOut({ callbackUrl: '/' })} sx={{ borderRadius: 2, width: '100%' }}>
           <ListItemIcon sx={{ minWidth: 40 }}>
             <LogoutIcon />
           </ListItemIcon>
           <ListItemText primary={t('nav.signOut')} secondary={userName} />
         </ListItemButton>
-      </List>
+      </Box>
     </Box>
   );
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100dvh', bgcolor: 'background.default' }}>
+      <MuiLink
+        href="#content"
+        sx={{
+          position: 'fixed',
+          top: 8,
+          left: 8,
+          zIndex: (theme) => theme.zIndex.tooltip,
+          px: 2,
+          py: 1,
+          borderRadius: 2,
+          bgcolor: 'background.paper',
+          '&:not(:focus)': visuallyHidden,
+        }}
+      >
+        {t('nav.skipToContent')}
+      </MuiLink>
       <AppBar
         position="fixed"
         color="inherit"
@@ -137,8 +166,8 @@ export default function AppShell({
         sx={{
           borderBottom: 1,
           borderColor: 'divider',
-          width: { md: `calc(100% - ${WIDTH}px)` },
-          ml: { md: `${WIDTH}px` },
+          width: { md: `calc(100% - ${SIDEBAR_WIDTH}px)` },
+          ml: { md: `${SIDEBAR_WIDTH}px` },
         }}
       >
         <Toolbar>
@@ -153,15 +182,15 @@ export default function AppShell({
           <Typography variant="subtitle1" fontWeight={700} sx={{ flex: 1 }}>
             {NAV.find((item) => pathname.startsWith(item.href))?.label ?? t('nav.brandFallback')}
           </Typography>
-          <Tooltip title={mode === 'light' ? t('nav.darkMode') : t('nav.lightMode')}>
-            <IconButton onClick={toggle} aria-label={t('nav.toggleColorMode')}>
-              {mode === 'light' ? <DarkModeIcon /> : <LightModeIcon />}
+          <Tooltip title={schemeLabel}>
+            <IconButton onClick={toggleScheme} aria-label={schemeLabel}>
+              {otherScheme === 'dark' ? <DarkModeIcon /> : <LightModeIcon />}
             </IconButton>
           </Tooltip>
         </Toolbar>
       </AppBar>
 
-      <Box component="nav" sx={{ width: { md: WIDTH }, flexShrink: { md: 0 } }}>
+      <Box sx={{ width: { md: SIDEBAR_WIDTH }, flexShrink: { md: 0 } }}>
         <Drawer
           variant="temporary"
           open={open}
@@ -169,7 +198,7 @@ export default function AppShell({
           ModalProps={{ keepMounted: true }}
           sx={{
             display: { xs: 'block', md: 'none' },
-            '& .MuiDrawer-paper': { width: WIDTH, boxSizing: 'border-box' },
+            '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH, boxSizing: 'border-box' },
           }}
         >
           {nav}
@@ -179,7 +208,7 @@ export default function AppShell({
           open
           sx={{
             display: { xs: 'none', md: 'block' },
-            '& .MuiDrawer-paper': { width: WIDTH, boxSizing: 'border-box' },
+            '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH, boxSizing: 'border-box' },
           }}
         >
           {nav}
@@ -191,10 +220,10 @@ export default function AppShell({
         sx={{
           flexGrow: 1,
           minWidth: 0,
-          width: { md: `calc(100% - ${WIDTH}px)` },
+          width: { md: `calc(100% - ${SIDEBAR_WIDTH}px)` },
           px: { xs: 2, sm: 3 },
           pt: { xs: 10, sm: 11 },
-          pb: { xs: `${BOTTOM_BAR_HEIGHT + 24}px`, md: 6 },
+          pb: { xs: `calc(${BOTTOM_BAR_HEIGHT} + 24px)`, md: 6 },
         }}
       >
         {children}
@@ -202,6 +231,8 @@ export default function AppShell({
       <NavigationProgress />
 
       <Paper
+        component="nav"
+        aria-label={t('nav.shortcuts')}
         elevation={3}
         sx={{
           position: 'fixed',
@@ -215,7 +246,7 @@ export default function AppShell({
         <BottomNavigation
           showLabels
           value={activePrimary}
-          sx={{ height: BOTTOM_BAR_HEIGHT }}
+          sx={{ height: 'auto', minHeight: BOTTOM_BAR_HEIGHT }}
         >
           {PRIMARY_NAV.map((item) => (
             <BottomNavigationAction
@@ -223,13 +254,13 @@ export default function AppShell({
               component={Link}
               href={item.href}
               value={item.href}
+              aria-current={pathname === item.href ? 'page' : undefined}
+              sx={{ minWidth: 0 }}
               label={item.label}
               icon={item.icon}
             />
           ))}
         </BottomNavigation>
-      </Paper>
-
       {!hasFixedEditorFooter && (
         <Fab
           color="secondary"
@@ -237,17 +268,16 @@ export default function AppShell({
           href="/entries"
           aria-label={t('dashboard.quickWorkLog')}
           sx={{
-            display: { xs: 'flex', md: 'none' },
-            position: 'fixed',
-            bottom: BOTTOM_BAR_HEIGHT - 20,
+            position: 'absolute',
+            bottom: 'calc(100% - 20px)',
             left: '50%',
             transform: 'translateX(-50%)',
-            zIndex: (theme) => theme.zIndex.appBar + 1,
           }}
         >
           <AddIcon />
         </Fab>
       )}
+      </Paper>
     </Box>
   );
 }

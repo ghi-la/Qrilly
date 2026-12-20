@@ -199,8 +199,13 @@ the sticky footer while you type is the number that gets printed.
   object store into a deployment that otherwise needs only a database. Files are
   immutable: uploading a replacement creates a new document, which is what lets
   an invoice keep rendering with the logo it was generated with until it expires.
-- Invoice search decrypts before filtering, so it is a scan rather than a Mongo
-  text query. Only the last 7 days are ever there, so this stays small.
+- Invoice search runs in the browser over the loaded list: names are ciphertext in
+  the database, so it could not be a query anyway.
 - Currency is CHF or EUR — the QR-bill standard allows nothing else.
+- UI conventions follow [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance),
+  adapted to MUI. `src/components/form.tsx` holds the form behaviour: native
+  validation, messages after the user leaves a field, submit always enabled.
+- Invoice and work dates are calendar dates, stored as midnight UTC and only ever
+  read in UTC (`src/lib/client.ts`).
 - Fonts are a system stack, so the build has no network dependency and the CSP
   stays locked to `'self'`.

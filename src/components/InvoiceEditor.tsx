@@ -17,7 +17,6 @@ import {
   Stack,
   Switch,
   FormControlLabel,
-  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -28,19 +27,17 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState, type FocusEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import {
-  addDays,
-  digitsOnly,
+  dayFromToday,
   fetcher,
   formatDate,
   formatMoney,
-  houseNumberChars,
   send,
   toDateInput,
-  withoutDigits,
 } from '@/lib/client';
 import {
   CURRENCIES,
@@ -64,8 +61,9 @@ import {
   type InvoiceGroup,
   type InvoiceItem,
 } from '@/lib/totals';
-import { BOTTOM_BAR_HEIGHT } from './AppShell';
-import { DecimalField, ErrorNote, Loading } from './ui';
+import { BOTTOM_BAR_HEIGHT, SIDEBAR_WIDTH } from './AppShell';
+import { AddressFields, DecimalField, Field, Form, validate } from './form';
+import { ErrorNote, Loading } from './ui';
 
 interface PresetLineGroup {
   name: string;
@@ -151,8 +149,8 @@ const blankForm = (): FormState => ({
   presetId: '',
   clientId: '',
   number: '',
-  issueDate: toDateInput(new Date()),
-  dueDate: toDateInput(addDays(new Date(), 30)),
+  issueDate: dayFromToday(),
+  dueDate: dayFromToday(30),
   currency: 'CHF',
   qrLanguage: 'EN',
   referenceType: 'NON',
@@ -193,8 +191,16 @@ function TotalsRow({
   emphasize?: boolean;
 }) {
   return (
-    <Stack direction="row" justifyContent="space-between" spacing={2}>
+    <Stack
+      direction="row"
+      justifyContent="space-between"
+      flexWrap="wrap"
+      useFlexGap
+      columnGap={2}
+      sx={emphasize ? { borderTop: 1, borderColor: 'divider', pt: 1 } : undefined}
+    >
       <Typography
+        component="dt"
         variant={emphasize ? 'subtitle1' : 'body2'}
         color={emphasize ? 'text.primary' : 'text.secondary'}
         fontWeight={emphasize ? 700 : 400}
@@ -202,9 +208,10 @@ function TotalsRow({
         {label}
       </Typography>
       <Typography
+        component="dd"
         variant={emphasize ? 'subtitle1' : 'body2'}
         fontWeight={emphasize ? 700 : 500}
-        sx={{ fontVariantNumeric: 'tabular-nums' }}
+        sx={{ fontVariantNumeric: 'tabular-nums', m: 0 }}
       >
         {value}
       </Typography>
@@ -212,27 +219,26 @@ function TotalsRow({
   );
 }
 
-// A number field's value is shown with a leading "0" placeholder; without
-// this, typing at the start prepends onto it (e.g. "0" -> "50" instead of
-// "5"). Selecting the existing content on focus makes the first keystroke
-// replace it instead.
-const selectOnFocus = (e: FocusEvent<HTMLInputElement>) => e.target.select();
-
 // The page behaves like a single-page wizard: each section collapses to a
 // one-line summary once the user moves on, and re-expanding it (its header,
 // or the section itself) is how they go back to change it. Only one section
-// is open at a time.
+// is open at a time. Each is a form of its own, so Enter moves on to the next
+// one rather than creating the invoice halfway through.
 type StepId = 'settings' | 'client' | 'dates' | 'items' | 'message';
 const STEP_ORDER: StepId[] = ['settings', 'client', 'dates', 'items', 'message'];
 const nextStep = (id: StepId): StepId | null => STEP_ORDER[STEP_ORDER.indexOf(id) + 1] ?? null;
 
+const headerId = (id: StepId) => `step-${id}`;
+
 function Step({
+  id,
   title,
   summary,
   active,
   onToggle,
   children,
 }: {
+  id: StepId;
   title: string;
   summary?: string;
   active: boolean;
@@ -240,20 +246,37 @@ function Step({
   children: ReactNode;
 }) {
   return (
-    <Accordion expanded={active} onChange={(_e, expanded) => onToggle(expanded)} disableGutters>
+    <Accordion
+      data-step={id}
+      expanded={active}
+      onChange={(_e, expanded) => onToggle(expanded)}
+      disableGutters
+      slotProps={{ heading: { component: 'h2' } }}
+    >
       <AccordionSummary
+        id={headerId(id)}
+        aria-controls={`${headerId(id)}-content`}
         expandIcon={<ExpandMoreIcon />}
-        sx={{ '& .MuiAccordionSummary-content': { minWidth: 0 } }}
+        sx={{ scrollMarginTop: 88, '& .MuiAccordionSummary-content': { minWidth: 0 } }}
       >
         <Stack
+          component="span"
           direction={{ xs: 'column', sm: 'row' }}
           spacing={{ xs: 0.25, sm: 2 }}
           alignItems={{ xs: 'flex-start', sm: 'center' }}
           sx={{ width: '100%', minWidth: 0, pr: 1 }}
         >
-          <Typography variant="h6">{title}</Typography>
+          <Typography variant="h6" component="span" sx={{ flexShrink: { sm: 0 } }}>
+            {title}
+          </Typography>
           {!active && summary && (
-            <Typography variant="body2" color="text.secondary" noWrap sx={{ minWidth: 0, width: '100%' }}>
+            <Typography
+              variant="body2"
+              component="span"
+              color="text.secondary"
+              noWrap
+              sx={{ minWidth: 0, width: '100%' }}
+            >
               {summary}
             </Typography>
           )}
@@ -264,11 +287,11 @@ function Step({
   );
 }
 
-function ContinueButton({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
+function ContinueButton() {
   const { t } = useTranslation();
   return (
     <Stack direction="row" justifyContent="flex-end" sx={{ mt: 2 }}>
-      <Button variant="outlined" onClick={onClick} disabled={disabled}>
+      <Button type="submit" variant="outlined">
         {t('common.continue')}
       </Button>
     </Stack>
@@ -416,7 +439,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
       vatIncluded: preset.vatIncluded,
       roundTo5Cents: preset.roundTo5Cents,
       dueDate: seedDates
-        ? toDateInput(addDays(new Date(), preset.paymentTermDays ?? 30))
+        ? dayFromToday(preset.paymentTermDays ?? 30)
         : current.dueDate,
       // Every invoice starts with one group per standard category the preset
       // defines, pre-filled with that category's unit/price/VAT so only a
@@ -523,6 +546,15 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.message, form.notes, t]);
 
+  const root = useRef<HTMLDivElement>(null);
+
+  /** Opens a step (or closes the last) and takes the keyboard along. */
+  const goTo = (step: StepId | null) => {
+    // Rendered right away: a collapsed step can't receive focus.
+    flushSync(() => setActiveSection(step));
+    if (step) document.getElementById(headerId(step))?.focus();
+  };
+
   const update = (patch: Partial<FormState>) => setForm((current) => ({ ...current, ...patch }));
 
   const hasExtraGroup = form.groups.some((group) => group.simpleItems);
@@ -602,6 +634,12 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
   };
 
   const save = async () => {
+    const complete = validate(root.current!, (field) => {
+      const step = field.closest<HTMLElement>('[data-step]')?.dataset.step as StepId | undefined;
+      if (step) flushSync(() => setActiveSection(step));
+    });
+    if (!complete) return;
+
     setError(null);
     setBusy(true);
     try {
@@ -633,7 +671,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
   }
 
   return (
-    <Stack spacing={3} sx={{ pb: { xs: `calc(96px + ${BOTTOM_BAR_HEIGHT}px)`, md: 12 } }}>
+    <Stack ref={root} spacing={3} sx={{ pb: { xs: `calc(6rem + ${BOTTOM_BAR_HEIGHT})`, md: 12 } }}>
       <ErrorNote error={error} />
 
       {ibanMissing && (
@@ -655,15 +693,16 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
       )}
 
       <Step
+        id="settings"
         title={t('invoiceEditor.steps.settings')}
         summary={settingsSummary}
         active={activeSection === 'settings'}
         onToggle={(expanded) => setActiveSection(expanded ? 'settings' : null)}
       >
-        <>
+        <Form onSubmit={() => goTo(nextStep('settings'))}>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 6 }}>
-              <TextField
+              <Field
                 select
                 label={t('invoiceEditor.preset')}
                 value={form.presetId}
@@ -678,10 +717,10 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                     {preset.name}
                   </MenuItem>
                 ))}
-              </TextField>
+              </Field>
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <TextField
+              <Field
                 select
                 label={t('invoiceEditor.currency')}
                 value={form.currency}
@@ -693,10 +732,10 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                     {currency}
                   </MenuItem>
                 ))}
-              </TextField>
+              </Field>
             </Grid>
             <Grid size={{ xs: 6, md: 3 }}>
-              <TextField
+              <Field
                 select
                 label={t('invoiceEditor.billLanguage')}
                 value={form.qrLanguage}
@@ -709,15 +748,16 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                     {language}
                   </MenuItem>
                 ))}
-              </TextField>
+              </Field>
             </Grid>
 
             <Grid size={{ xs: 12, md: 4 }}>
-              <TextField
+              <Field
                 select
                 label={t('invoiceEditor.referenceType')}
                 value={form.referenceType}
                 onChange={(e) => update({ referenceType: e.target.value as ReferenceType })}
+                customError={referenceError}
                 helperText={
                   activePreset && isQrIban(activePreset.iban)
                     ? t('invoiceEditor.referenceTypeHintQrIban')
@@ -728,24 +768,21 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                 <MenuItem value="QRR">{t('invoiceEditor.referenceQrrOption')}</MenuItem>
                 <MenuItem value="SCOR">{t('invoiceEditor.referenceScorOption')}</MenuItem>
                 <MenuItem value="NON">{t('invoiceEditor.referenceNoneOption')}</MenuItem>
-              </TextField>
+              </Field>
             </Grid>
             <Grid size={{ xs: 12, md: 8 }}>
-              <TextField
+              <Field
                 label={t('invoiceEditor.referenceKey')}
                 value={form.referenceKey}
                 onChange={(e) => update({ referenceKey: e.target.value })}
                 disabled={form.referenceType === 'NON'}
                 helperText={
-                  referenceError
-                    ? referenceError
-                    : referencePreview.reference
-                      ? t('invoiceEditor.referenceKeyHelperValue', {
-                          reference: formatReference(referencePreview.reference, form.referenceType),
-                        })
-                      : t('invoiceEditor.referenceKeyHelperDefault')
+                  referencePreview.reference
+                    ? t('invoiceEditor.referenceKeyHelperValue', {
+                        reference: formatReference(referencePreview.reference, form.referenceType),
+                      })
+                    : t('invoiceEditor.referenceKeyHelperDefault')
                 }
-                error={Boolean(referenceError)}
                 fullWidth
               />
             </Grid>
@@ -759,7 +796,6 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                 label={t('invoiceEditor.discount')}
                 value={form.discountPercent}
                 onChange={(value) => update({ discountPercent: value })}
-                onFocus={selectOnFocus}
                 slotProps={{
                   input: { endAdornment: <InputAdornment position="end">%</InputAdornment> },
                 }}
@@ -789,20 +825,21 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               />
             </Grid>
           </Grid>
-          <ContinueButton onClick={() => setActiveSection(nextStep('settings'))} />
-        </>
+          <ContinueButton />
+        </Form>
       </Step>
 
       <Step
+        id="client"
         title={t('invoiceEditor.steps.client')}
         summary={clientSummary}
         active={activeSection === 'client'}
         onToggle={(expanded) => setActiveSection(expanded ? 'client' : null)}
       >
-        <>
+        <Form onSubmit={() => goTo(nextStep('client'))}>
           <Grid container spacing={2}>
             <Grid size={12}>
-              <TextField
+              <Field
                 select
                 label={t('invoiceEditor.savedClient')}
                 value={form.clientId}
@@ -816,83 +853,26 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                     {client.name}
                   </MenuItem>
                 ))}
-              </TextField>
+              </Field>
             </Grid>
             <Grid size={{ xs: 12, md: 7 }}>
               <Stack spacing={2}>
-                <TextField
+                <Field
                   label={t('invoiceEditor.name')}
                   value={form.debtor.name}
                   onChange={(e) => update({ debtor: { ...form.debtor, name: e.target.value } })}
                   required
                   fullWidth
                 />
-                <Grid container spacing={1.5}>
-                  <Grid size={{ xs: 8, sm: 5 }}>
-                    <TextField
-                      label={t('invoiceEditor.street')}
-                      value={form.debtor.address.street}
-                      onChange={(e) =>
-                        update({
-                          debtor: {
-                            ...form.debtor,
-                            address: { ...form.debtor.address, street: e.target.value },
-                          },
-                        })
-                      }
-                      fullWidth
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 4, sm: 2 }}>
-                    <TextField
-                      label={t('invoiceEditor.buildingNumber')}
-                      value={form.debtor.address.buildingNumber}
-                      onChange={(e) =>
-                        update({
-                          debtor: {
-                            ...form.debtor,
-                            address: {
-                              ...form.debtor.address,
-                              buildingNumber: houseNumberChars(e.target.value),
-                            },
-                          },
-                        })
-                      }
-                      fullWidth
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 4, sm: 2 }}>
-                    <TextField
-                      label={t('invoiceEditor.zip')}
-                      value={form.debtor.address.zip}
-                      onChange={(e) =>
-                        update({
-                          debtor: {
-                            ...form.debtor,
-                            address: { ...form.debtor.address, zip: digitsOnly(e.target.value, 4) },
-                          },
-                        })
-                      }
-                      slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }}
-                      fullWidth
-                    />
-                  </Grid>
-                  <Grid size={{ xs: 8, sm: 3 }}>
-                    <TextField
-                      label={t('invoiceEditor.city')}
-                      value={form.debtor.address.city}
-                      onChange={(e) =>
-                        update({
-                          debtor: {
-                            ...form.debtor,
-                            address: { ...form.debtor.address, city: withoutDigits(e.target.value) },
-                          },
-                        })
-                      }
-                      fullWidth
-                    />
-                  </Grid>
-                </Grid>
+                <AddressFields
+                  value={form.debtor.address}
+                  onChange={(patch) =>
+                    setForm((current) => ({
+                      ...current,
+                      debtor: { ...current.debtor, address: { ...current.debtor.address, ...patch } },
+                    }))
+                  }
+                />
               </Stack>
             </Grid>
             <Grid size={{ xs: 12, md: 5 }}>
@@ -930,23 +910,21 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               </Box>
             </Grid>
           </Grid>
-          <ContinueButton
-            onClick={() => setActiveSection(nextStep('client'))}
-            disabled={!form.debtor.name}
-          />
-        </>
+          <ContinueButton />
+        </Form>
       </Step>
 
       <Step
+        id="dates"
         title={t('invoiceEditor.steps.dates')}
         summary={datesSummary}
         active={activeSection === 'dates'}
         onToggle={(expanded) => setActiveSection(expanded ? 'dates' : null)}
       >
-        <>
+        <Form onSubmit={() => goTo(nextStep('dates'))}>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 4 }}>
-              <TextField
+              <Field
                 label={t('invoiceEditor.invoiceNumber')}
                 value={form.number}
                 onChange={(e) => update({ number: e.target.value })}
@@ -955,9 +933,10 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               />
             </Grid>
             <Grid size={{ xs: 6, md: 4 }}>
-              <TextField
+              <Field
                 label={t('invoiceEditor.invoiceDate')}
                 type="date"
+                required
                 value={form.issueDate}
                 onChange={(e) => update({ issueDate: e.target.value })}
                 slotProps={{ inputLabel: { shrink: true } }}
@@ -965,9 +944,11 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               />
             </Grid>
             <Grid size={{ xs: 6, md: 4 }}>
-              <TextField
+              <Field
                 label={t('invoiceEditor.dueDate')}
                 type="date"
+                required
+                customError={form.dueDate < form.issueDate ? t('invoiceEditor.dueBeforeIssue') : ''}
                 value={form.dueDate}
                 onChange={(e) => update({ dueDate: e.target.value })}
                 slotProps={{ inputLabel: { shrink: true } }}
@@ -975,17 +956,18 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               />
             </Grid>
           </Grid>
-          <ContinueButton onClick={() => setActiveSection(nextStep('dates'))} />
-        </>
+          <ContinueButton />
+        </Form>
       </Step>
 
       <Step
+        id="items"
         title={t('invoiceEditor.steps.items')}
         summary={itemsSummary}
         active={activeSection === 'items'}
         onToggle={(expanded) => setActiveSection(expanded ? 'items' : null)}
       >
-        <>
+        <Form onSubmit={() => goTo(nextStep('items'))}>
           <Stack
             direction="row"
             justifyContent="space-between"
@@ -1008,7 +990,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               return (
                 <Paper key={groupIndex} variant="outlined" sx={{ p: 2 }}>
                   <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ mb: 2 }}>
-                    <TextField
+                    <Field
                       label={t('invoiceEditor.groupTitle')}
                       placeholder={t('invoiceEditor.groupTitlePlaceholder')}
                       value={group.title}
@@ -1049,7 +1031,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                         }))
                       }
                       disabled={form.groups.length === 1}
-                      aria-label={t('invoiceEditor.removeGroup')}
+                      aria-label={t('invoiceEditor.removeGroup', { name: group.title || groupIndex + 1 })}
                     >
                       <DeleteOutlineIcon />
                     </IconButton>
@@ -1058,7 +1040,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                   {!group.simpleItems && (
                     <Grid container spacing={1.5} sx={{ mb: 2 }}>
                       <Grid size={{ xs: 4, md: 3 }}>
-                        <TextField
+                        <Field
                           label={t('invoiceEditor.unit')}
                           select
                           value={settings.unit}
@@ -1073,20 +1055,19 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                                 {unit}
                               </MenuItem>
                             ))}
-                        </TextField>
+                        </Field>
                       </Grid>
                       <Grid size={{ xs: 4, md: 3 }}>
                         <DecimalField
                           label={t('invoiceEditor.unitPrice')}
                           value={settings.unitPrice}
                           onChange={(value) => updateGroupSettings(groupIndex, { unitPrice: value })}
-                          onFocus={selectOnFocus}
                           helperText={t('invoiceEditor.unitHelper')}
                           fullWidth
                         />
                       </Grid>
                       <Grid size={{ xs: 4, md: 3 }}>
-                        <TextField
+                        <Field
                           label={t('invoiceEditor.vat')}
                           select
                           value={settings.vatRate}
@@ -1103,7 +1084,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                                 {rate}%
                               </MenuItem>
                             ))}
-                        </TextField>
+                        </Field>
                       </Grid>
                     </Grid>
                   )}
@@ -1149,7 +1130,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                     {group.items.map((item, itemIndex) => (
                       <Grid container spacing={1.5} key={itemIndex} alignItems="center">
                         <Grid size={{ xs: 12, sm: group.simpleItems ? 8 : 6 }}>
-                          <TextField
+                          <Field
                             label={t('invoiceEditor.description')}
                             value={item.description}
                             onChange={(e) =>
@@ -1168,7 +1149,6 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                               onChange={(value) =>
                                 updateItem(groupIndex, itemIndex, { unitPrice: value })
                               }
-                              onFocus={selectOnFocus}
                               fullWidth
                             />
                           </Grid>
@@ -1181,8 +1161,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                                 onChange={(value) =>
                                   updateItem(groupIndex, itemIndex, { quantity: value })
                                 }
-                                onFocus={selectOnFocus}
-                                fullWidth
+                                  fullWidth
                               />
                             </Grid>
                             <Grid size={{ xs: 5, sm: 3 }} sx={{ textAlign: 'right' }}>
@@ -1207,7 +1186,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                               })
                             }
                             disabled={group.items.length === 1}
-                            aria-label={t('invoiceEditor.removeLine')}
+                            aria-label={t('invoiceEditor.removeLine', { number: itemIndex + 1, group: group.title || groupIndex + 1 })}
                           >
                             <DeleteOutlineIcon fontSize="small" />
                           </IconButton>
@@ -1246,8 +1225,8 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               );
             })}
           </Stack>
-          <ContinueButton onClick={() => setActiveSection(nextStep('items'))} />
-        </>
+          <ContinueButton />
+        </Form>
       </Step>
 
       <Card>
@@ -1255,7 +1234,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
           <Typography variant="h6" gutterBottom>
             {t('invoiceEditor.totalsTitle')}
           </Typography>
-          <Stack spacing={1} sx={{ maxWidth: 380, ml: 'auto' }}>
+          <Stack component="dl" spacing={1} sx={{ maxWidth: 380, ml: 'auto', mb: 0 }}>
             {multipleGroups &&
               totals.groups.map((group, i) => (
                 <TotalsRow
@@ -1296,22 +1275,22 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
             {totals.roundingAdjustment !== 0 && (
               <TotalsRow label={t('invoiceEditor.rounding')} value={formatMoney(totals.roundingAdjustment, form.currency)} />
             )}
-            <Divider />
             <TotalsRow label={t('invoiceEditor.total')} value={formatMoney(totals.total, form.currency)} emphasize />
           </Stack>
         </CardContent>
       </Card>
 
       <Step
+        id="message"
         title={t('invoiceEditor.steps.message')}
         summary={messageSummary}
         active={activeSection === 'message'}
         onToggle={(expanded) => setActiveSection(expanded ? 'message' : null)}
       >
-        <>
+        <Form onSubmit={() => goTo(nextStep('message'))}>
           <Grid container spacing={2}>
             <Grid size={12}>
-              <TextField
+              <Field
                 label={t('invoiceEditor.messageOnSlip')}
                 value={form.message}
                 onChange={(e) => update({ message: e.target.value.slice(0, MAX_MESSAGE_LENGTH) })}
@@ -1323,7 +1302,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               />
             </Grid>
             <Grid size={12}>
-              <TextField
+              <Field
                 label={t('invoiceEditor.notes')}
                 value={form.notes}
                 onChange={(e) => update({ notes: e.target.value })}
@@ -1333,15 +1312,15 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
               />
             </Grid>
           </Grid>
-        </>
+        </Form>
       </Step>
 
       <Paper
         elevation={3}
         sx={{
           position: 'fixed',
-          bottom: { xs: `${BOTTOM_BAR_HEIGHT}px`, md: 0 },
-          left: { xs: 0, md: '232px' },
+          bottom: { xs: BOTTOM_BAR_HEIGHT, md: 0 },
+          left: { xs: 0, md: `${SIDEBAR_WIDTH}px` },
           right: 0,
           p: 2,
           borderRadius: 0,
@@ -1361,7 +1340,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
             <Typography variant="caption" color="text.secondary">
               {t('invoiceEditor.totalInclVat')}
             </Typography>
-            <Typography variant="h6" lineHeight={1.2}>
+            <Typography variant="h6" component="p" lineHeight={1.2}>
               {formatMoney(totals.total, form.currency)}
             </Typography>
           </Box>
@@ -1369,7 +1348,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
             variant="contained"
             size="large"
             onClick={save}
-            disabled={busy || ibanMissing || addressMissing || Boolean(referenceError) || !form.debtor.name}
+            disabled={busy || ibanMissing || addressMissing}
           >
             {busy ? t('common.saving') : invoiceId ? t('invoiceEditor.saveChanges') : t('invoiceEditor.createInvoice')}
           </Button>

@@ -8,12 +8,12 @@ import {
   DialogContent,
   DialogTitle,
   Stack,
-  TextField,
 } from '@mui/material';
 import Grid from '@mui/material/Grid2';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { digitsOnly, houseNumberChars, send, withoutDigits } from '@/lib/client';
+import { AddressFields, EmailField, Field, Form } from '@/components/form';
+import { send } from '@/lib/client';
 
 export interface ClientRecord {
   _id?: string;
@@ -81,81 +81,55 @@ export default function ClientDialog({
 
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>{client?._id ? t('clientDialog.editTitle') : t('clientDialog.newTitle')}</DialogTitle>
-      <DialogContent dividers>
-        <Stack spacing={2}>
-          {error && <Alert severity="error">{error}</Alert>}
-          <Grid container spacing={2}>
-            <Grid size={{ xs: 12, sm: 7 }}>
-              <TextField
-                label={t('clientDialog.name')}
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                required
-                fullWidth
-              />
+      <Form onSubmit={save} sx={{ display: 'contents' }}>
+        <DialogTitle>{client?._id ? t('clientDialog.editTitle') : t('clientDialog.newTitle')}</DialogTitle>
+        <DialogContent dividers>
+          <Stack spacing={2}>
+            {error && <Alert severity="error">{error}</Alert>}
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 12, sm: 7 }}>
+                <Field
+                  name="clientName"
+                  label={t('clientDialog.name')}
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  required
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 5 }}>
+                <EmailField
+                  name="clientEmail"
+                  label={t('clientDialog.email')}
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={12}>
+                <AddressFields value={form.address} onChange={updateAddress} />
+              </Grid>
+              <Grid size={12}>
+                <Field
+                  name="notes"
+                  label={t('clientDialog.notes')}
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  multiline
+                  minRows={2}
+                  fullWidth
+                />
+              </Grid>
             </Grid>
-            <Grid size={{ xs: 12, sm: 5 }}>
-              <TextField
-                label={t('clientDialog.email')}
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 8 }}>
-              <TextField
-                label={t('clientDialog.street')}
-                value={form.address.street}
-                onChange={(e) => updateAddress({ street: e.target.value })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 4 }}>
-              <TextField
-                label={t('clientDialog.buildingNumber')}
-                value={form.address.buildingNumber}
-                onChange={(e) => updateAddress({ buildingNumber: houseNumberChars(e.target.value) })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 4 }}>
-              <TextField
-                label={t('clientDialog.zip')}
-                value={form.address.zip}
-                onChange={(e) => updateAddress({ zip: digitsOnly(e.target.value, 4) })}
-                slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 4 } }}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={{ xs: 8 }}>
-              <TextField
-                label={t('clientDialog.city')}
-                value={form.address.city}
-                onChange={(e) => updateAddress({ city: withoutDigits(e.target.value) })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={12}>
-              <TextField
-                label={t('clientDialog.notes')}
-                value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                multiline
-                minRows={2}
-                fullWidth
-              />
-            </Grid>
-          </Grid>
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="contained" onClick={save} disabled={busy || !form.name}>
-          {busy ? t('common.saving') : t('clientDialog.save')}
-        </Button>
-      </DialogActions>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>{t('common.cancel')}</Button>
+          <Button type="submit" variant="contained" disabled={busy}>
+            {busy ? t('common.saving') : t('clientDialog.save')}
+          </Button>
+        </DialogActions>
+      </Form>
     </Dialog>
   );
 }
