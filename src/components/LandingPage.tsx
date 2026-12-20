@@ -3,8 +3,6 @@
 import {
   Box,
   Button,
-  Card,
-  CardContent,
   Container,
   Stack,
   Typography,
@@ -12,11 +10,12 @@ import {
 import BoltIcon from '@mui/icons-material/Bolt';
 import LockIcon from '@mui/icons-material/Lock';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import LegalLinks from '@/components/LegalLinks';
-import { ItemList, PageTitle } from '@/components/ui';
+import { PageTitle } from '@/components/ui';
 
 export default function LandingPage() {
   const { t } = useTranslation();
@@ -40,54 +39,69 @@ export default function LandingPage() {
   ];
 
   return (
-    <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default' }}>
-      <Container component="main" maxWidth="md" sx={{ py: { xs: 6, md: 12 } }}>
-        <PageTitle>{t('landing.overline')}</PageTitle>
-        <Stack direction="row" justifyContent="flex-end">
-          <LanguageSwitcher />
+    <Container maxWidth="lg" sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column' }}>
+      <PageTitle>{t('landing.overline')}</PageTitle>
+      <Stack component="header" direction="row" justifyContent="space-between" alignItems="center" sx={{ py: 2 }}>
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Image src="/logo.png" alt="" width={32} height={32} priority />
+          <Typography variant="h6" component="p" fontWeight={800}>
+            Qrilly
+          </Typography>
         </Stack>
-        <Typography variant="overline" color="primary">
+        <LanguageSwitcher />
+      </Stack>
+
+      <Box component="main" sx={{ flex: 1, py: { xs: 6, md: 12 } }}>
+        <Typography variant="overline" color="text.secondary">
           {t('landing.overline')}
         </Typography>
-        <Typography variant="h1" sx={{ fontSize: { xs: '2.5rem', md: '3.75rem' }, mt: 1 }}>
+        <Typography variant="h1" sx={{ fontSize: { xs: '2.5rem', md: '4rem' }, lineHeight: 1.1, mt: 1, maxWidth: '16ch' }}>
           {t('landing.heading')}
         </Typography>
-        <Typography variant="h6" component="p" color="text.secondary" sx={{ fontWeight: 400, mt: 2, maxWidth: 620 }}>
+        <Typography color="text.secondary" sx={{ fontSize: '1.125rem', lineHeight: 1.6, mt: 3, maxWidth: '60ch' }}>
           {t('landing.subheading')}
         </Typography>
 
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mt: 4 }}>
-          <Button component={Link} href="/login" variant="contained" size="large">
-            {t('landing.signIn')}
-          </Button>
-        </Stack>
+        <Button
+          component={Link}
+          href="/login"
+          variant="contained"
+          size="large"
+          sx={{ mt: 4, px: 4, width: { xs: '100%', sm: 'auto' } }}
+        >
+          {t('landing.signIn')}
+        </Button>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
           {t('auth.inviteOnlyBody')}
         </Typography>
 
-        <Box sx={{ mt: { xs: 6, md: 10 } }}>
-          <ItemList spacing={2}>
-            {FEATURES.map((feature) => (
-              <Card component="li" key={feature.title}>
-                <CardContent>
-                  <Stack direction="row" spacing={2} alignItems="flex-start">
-                    {feature.icon}
-                    <Box>
-                      <Typography variant="subtitle1" component="h2" fontWeight={700}>
-                        {feature.title}
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {feature.body}
-                      </Typography>
-                    </Box>
-                  </Stack>
-                </CardContent>
-              </Card>
-            ))}
-          </ItemList>
+        <Box
+          component="ul"
+          role="list"
+          sx={{
+            listStyle: 'none',
+            p: 0,
+            m: 0,
+            mt: { xs: 8, md: 12 },
+            display: 'grid',
+            gridTemplateColumns: { md: 'repeat(3, 1fr)' },
+            gap: { xs: 4, md: 5 },
+          }}
+        >
+          {FEATURES.map((feature) => (
+            <Box component="li" key={feature.title} sx={{ borderTop: 2, borderColor: 'text.primary', pt: 2 }}>
+              {feature.icon}
+              <Typography variant="h6" sx={{ mt: 1 }}>
+                {feature.title}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: '60ch' }}>
+                {feature.body}
+              </Typography>
+            </Box>
+          ))}
         </Box>
-        <LegalLinks sx={{ mt: 8 }} />
-      </Container>
-    </Box>
+      </Box>
+      <LegalLinks sx={{ py: 2 }} />
+    </Container>
   );
 }

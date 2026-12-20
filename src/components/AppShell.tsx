@@ -7,7 +7,6 @@ import {
   Box,
   Divider,
   Drawer,
-  Fab,
   IconButton,
   Link as MuiLink,
   List,
@@ -15,7 +14,10 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Menu,
+  MenuItem,
   Paper,
+  Stack,
   Toolbar,
   Tooltip,
   Typography,
@@ -23,12 +25,11 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
-import AddIcon from '@mui/icons-material/Add';
+import AccountCircleIcon from '@mui/icons-material/AccountCircle';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import DescriptionIcon from '@mui/icons-material/Description';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import LogoutIcon from '@mui/icons-material/Logout';
-import MenuIcon from '@mui/icons-material/Menu';
 import PeopleIcon from '@mui/icons-material/People';
 import SettingsIcon from '@mui/icons-material/Settings';
 import SpaceDashboardIcon from '@mui/icons-material/SpaceDashboard';
@@ -36,6 +37,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { visuallyHidden } from './form';
 import NavigationProgress from './NavigationProgress';
+import { ToastProvider } from './Toast';
 import { usePathname } from 'next/navigation';
 import { signOut } from 'next-auth/react';
 import { useEffect, useState } from 'react';
@@ -50,6 +52,17 @@ export const SIDEBAR_WIDTH = 232;
 // bottom elements (InvoiceEditor's save bar) from sitting under it. In rem, so it grows with
 // the text inside it.
 export const BOTTOM_BAR_HEIGHT = '3.5rem';
+/** Lines of text and rows get hard to follow across a very wide screen. */
+export const CONTENT_MAX_WIDTH = 1120;
+
+const Brand = () => (
+  <Stack direction="row" spacing={1} alignItems="center">
+    <Image src="/logo.png" alt="" width={28} height={28} priority />
+    <Typography variant="h6" component="p" fontWeight={800}>
+      Qrilly
+    </Typography>
+  </Stack>
+);
 
 export default function AppShell({
   children,
@@ -67,7 +80,9 @@ export default function AppShell({
   const toggleScheme = () => setMode(otherScheme === systemScheme ? 'system' : otherScheme);
   const { t, i18n } = useTranslation();
   const schemeLabel = otherScheme === 'dark' ? t('nav.darkMode') : t('nav.lightMode');
-  const [open, setOpen] = useState(false);
+  const schemeIcon = otherScheme === 'dark' ? <DarkModeIcon /> : <LightModeIcon />;
+  const [accountAnchor, setAccountAnchor] = useState<HTMLElement | null>(null);
+  const leave = () => signOut({ callbackUrl: '/' });
 
   // The signed-in user's saved language is authoritative - once it loads, it
   // overrides whatever the pre-login guess (localStorage/browser) picked.
@@ -78,7 +93,8 @@ export default function AppShell({
     if (isSupportedLanguage(lang) && lang !== i18n.language) switchLanguage(lang);
   }, [settings, i18n.language]);
 
-  // The full set of destinations, shown in the drawer at every breakpoint.
+  // The same five everywhere: a sidebar on wide screens, a bar at the bottom on
+  // phones, so nothing is hidden behind a menu.
   const NAV = [
     { href: '/dashboard', label: t('nav.dashboard'), icon: <SpaceDashboardIcon /> },
     { href: '/entries', label: t('nav.entries'), icon: <AccessTimeIcon /> },
@@ -87,55 +103,49 @@ export default function AppShell({
     { href: '/settings', label: t('nav.settings'), icon: <SettingsIcon /> },
   ];
 
-  // The handful most likely to be reached for on a phone, pinned to a bottom
-  // navigation bar the way a native mobile app would - the rest stay one tap
-  // away behind the menu button.
-  const PRIMARY_NAV = [
-    { href: '/dashboard', label: t('nav.dashboard'), icon: <SpaceDashboardIcon /> },
-    { href: '/invoices', label: t('nav.invoices'), icon: <DescriptionIcon /> },
-    { href: '/clients', label: t('nav.clients'), icon: <PeopleIcon /> },
-    { href: '/settings', label: t('nav.settings'), icon: <SettingsIcon /> },
-  ];
-  const activePrimary = PRIMARY_NAV.find((item) => pathname.startsWith(item.href))?.href;
+  const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
-  // InvoiceEditor renders its own fixed save bar at the screen bottom on
-  // these routes - the quick-add FAB would float on top of it, so it's
-  // hidden there rather than fighting for the same space.
-  const hasFixedEditorFooter = pathname.startsWith('/invoices/');
-
-  const nav = (
-    <Box component="nav" aria-label={t('nav.main')} sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <Toolbar sx={{ px: 2, gap: 1 }}>
-        <Image src="/logo.png" alt="" width={28} height={28} priority />
-        <Typography variant="h6" component="p" color="primary" fontWeight={800}>
-          Qrilly
-        </Typography>
-      </Toolbar>
-      <Divider />
-      <List sx={{ flex: 1, px: 1, py: 1 }}>
-        {NAV.map((item) => (
-          <ListItem key={item.href} disablePadding sx={{ mb: 0.5 }}>
-            <ListItemButton
-              component={Link}
-              href={item.href}
-              selected={pathname === item.href || pathname.startsWith(`${item.href}/`)}
-              aria-current={pathname === item.href ? 'page' : undefined}
-              onClick={() => setOpen(false)}
-              sx={{ borderRadius: 2 }}
-            >
-              <ListItemIcon sx={{ minWidth: 40 }}>{item.icon}</ListItemIcon>
-              <ListItemText primary={item.label} />
-            </ListItemButton>
-          </ListItem>
-        ))}
-      </List>
+  const sidebar = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <Box component="nav" aria-label={t('nav.main')} sx={{ flex: 1 }}>
+        <Toolbar sx={{ px: 2 }}>
+          <Brand />
+        </Toolbar>
+        <List sx={{ px: 1, py: 1 }}>
+          {NAV.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <ListItem key={item.href} disablePadding sx={{ mb: 0.5 }}>
+                <ListItemButton
+                  component={Link}
+                  href={item.href}
+                  selected={active}
+                  aria-current={pathname === item.href ? 'page' : undefined}
+                  sx={{ borderRadius: 1, color: active ? 'primary.main' : 'text.primary' }}
+                >
+                  <ListItemIcon sx={{ minWidth: 40, color: active ? 'inherit' : undefined }}>{item.icon}</ListItemIcon>
+                  <ListItemText primary={item.label} slotProps={{ primary: { fontWeight: active ? 600 : 400 } }} />
+                </ListItemButton>
+              </ListItem>
+            );
+          })}
+        </List>
+      </Box>
       <Divider />
       <Box sx={{ px: 1, py: 1 }}>
-        <ListItemButton component="button" onClick={() => signOut({ callbackUrl: '/' })} sx={{ borderRadius: 2, width: '100%' }}>
+        <ListItemButton component="button" onClick={toggleScheme} sx={{ borderRadius: 1, width: '100%' }}>
+          <ListItemIcon sx={{ minWidth: 40 }}>{schemeIcon}</ListItemIcon>
+          <ListItemText primary={schemeLabel} />
+        </ListItemButton>
+        <ListItemButton component="button" onClick={leave} sx={{ borderRadius: 1, width: '100%' }}>
           <ListItemIcon sx={{ minWidth: 40 }}>
             <LogoutIcon />
           </ListItemIcon>
-          <ListItemText primary={t('nav.signOut')} secondary={userName} />
+          <ListItemText
+            primary={t('nav.signOut')}
+            secondary={userName}
+            slotProps={{ secondary: { noWrap: true, title: userName } }}
+          />
         </ListItemButton>
       </Box>
     </Box>
@@ -159,124 +169,116 @@ export default function AppShell({
       >
         {t('nav.skipToContent')}
       </MuiLink>
+      {/* Only on phones: wide screens have all of this in the sidebar. */}
       <AppBar
         position="fixed"
         color="inherit"
         elevation={0}
-        sx={{
-          borderBottom: 1,
-          borderColor: 'divider',
-          width: { md: `calc(100% - ${SIDEBAR_WIDTH}px)` },
-          ml: { md: `${SIDEBAR_WIDTH}px` },
-        }}
+        sx={{ display: { md: 'none' }, borderBottom: 1, borderColor: 'divider' }}
       >
-        <Toolbar>
-          <IconButton
-            edge="start"
-            onClick={() => setOpen(true)}
-            sx={{ mr: 1, display: { md: 'none' } }}
-            aria-label={t('nav.openNavigation')}
-          >
-            <MenuIcon />
-          </IconButton>
-          <Typography variant="subtitle1" fontWeight={700} sx={{ flex: 1 }}>
-            {NAV.find((item) => pathname.startsWith(item.href))?.label ?? t('nav.brandFallback')}
-          </Typography>
+        <Toolbar sx={{ gap: 1 }}>
+          <Box sx={{ flex: 1 }}>
+            <Brand />
+          </Box>
           <Tooltip title={schemeLabel}>
             <IconButton onClick={toggleScheme} aria-label={schemeLabel}>
-              {otherScheme === 'dark' ? <DarkModeIcon /> : <LightModeIcon />}
+              {schemeIcon}
             </IconButton>
           </Tooltip>
+          <IconButton
+            edge="end"
+            onClick={(e) => setAccountAnchor(e.currentTarget)}
+            aria-label={t('nav.account')}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(accountAnchor)}
+          >
+            <AccountCircleIcon />
+          </IconButton>
+          <Menu anchorEl={accountAnchor} open={Boolean(accountAnchor)} onClose={() => setAccountAnchor(null)}>
+            <MenuItem onClick={leave}>
+              <ListItemIcon>
+                <LogoutIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText primary={t('nav.signOut')} secondary={userName} />
+            </MenuItem>
+          </Menu>
         </Toolbar>
       </AppBar>
 
-      <Box sx={{ width: { md: SIDEBAR_WIDTH }, flexShrink: { md: 0 } }}>
-        <Drawer
-          variant="temporary"
-          open={open}
-          onClose={() => setOpen(false)}
-          ModalProps={{ keepMounted: true }}
-          sx={{
-            display: { xs: 'block', md: 'none' },
-            '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH, boxSizing: 'border-box' },
-          }}
-        >
-          {nav}
-        </Drawer>
-        <Drawer
-          variant="permanent"
-          open
-          sx={{
-            display: { xs: 'none', md: 'block' },
-            '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH, boxSizing: 'border-box' },
-          }}
-        >
-          {nav}
-        </Drawer>
-      </Box>
+      <Drawer
+        variant="permanent"
+        sx={{
+          display: { xs: 'none', md: 'block' },
+          width: SIDEBAR_WIDTH,
+          flexShrink: 0,
+          '& .MuiDrawer-paper': { width: SIDEBAR_WIDTH, boxSizing: 'border-box' },
+        }}
+      >
+        {sidebar}
+      </Drawer>
 
       <Box
         component="main"
         sx={{
           flexGrow: 1,
           minWidth: 0,
-          width: { md: `calc(100% - ${SIDEBAR_WIDTH}px)` },
-          px: { xs: 2, sm: 3 },
-          pt: { xs: 10, sm: 11 },
+          px: { xs: 2, sm: 3, lg: 5 },
+          pt: { xs: 10, sm: 11, md: 5 },
           pb: { xs: `calc(${BOTTOM_BAR_HEIGHT} + 24px)`, md: 6 },
         }}
       >
-        {children}
+        <Box sx={{ maxWidth: CONTENT_MAX_WIDTH, mx: 'auto' }}>
+          <ToastProvider>{children}</ToastProvider>
+        </Box>
       </Box>
       <NavigationProgress />
 
       <Paper
         component="nav"
-        aria-label={t('nav.shortcuts')}
-        elevation={3}
+        aria-label={t('nav.main')}
+        square
+        elevation={0}
         sx={{
           position: 'fixed',
           bottom: 0,
           left: 0,
           right: 0,
-          display: { xs: 'block', md: 'none' },
+          display: { md: 'none' },
+          borderTop: 1,
+          borderColor: 'divider',
           zIndex: (theme) => theme.zIndex.appBar,
         }}
       >
         <BottomNavigation
           showLabels
-          value={activePrimary}
+          value={NAV.find((item) => isActive(item.href))?.href ?? false}
           sx={{ height: 'auto', minHeight: BOTTOM_BAR_HEIGHT }}
         >
-          {PRIMARY_NAV.map((item) => (
+          {NAV.map((item) => (
             <BottomNavigationAction
               key={item.href}
               component={Link}
               href={item.href}
               value={item.href}
               aria-current={pathname === item.href ? 'page' : undefined}
-              sx={{ minWidth: 0 }}
               label={item.label}
               icon={item.icon}
+              sx={{
+                // As wide as their labels need, at one size whether selected or
+                // not, so all five fit a 320px screen in every language.
+                flex: '1 1 auto',
+                minWidth: 44,
+                px: 0.25,
+                whiteSpace: 'nowrap',
+                '& .MuiBottomNavigationAction-label, & .MuiBottomNavigationAction-label.Mui-selected': {
+                  fontSize: '0.75rem',
+                  lineHeight: 1.3,
+                },
+                '&.Mui-selected': { fontWeight: 700 },
+              }}
             />
           ))}
         </BottomNavigation>
-      {!hasFixedEditorFooter && (
-        <Fab
-          color="secondary"
-          component={Link}
-          href="/entries"
-          aria-label={t('dashboard.quickWorkLog')}
-          sx={{
-            position: 'absolute',
-            bottom: 'calc(100% - 20px)',
-            left: '50%',
-            transform: 'translateX(-50%)',
-          }}
-        >
-          <AddIcon />
-        </Fab>
-      )}
       </Paper>
     </Box>
   );

@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Alert,
   Avatar,
   Box,
   Button,
@@ -9,7 +8,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   FormControlLabel,
   IconButton,
   MenuItem,
@@ -28,6 +26,9 @@ import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { fetcher, ibanChars, send } from '@/lib/client';
 import { AddressFields, DecimalField, EmailField, Field, Form } from './form';
+import { useToast } from './Toast';
+import { BusyButton, ErrorNote } from './ui';
+import { useCloseGuard } from './UnsavedChanges';
 import {
   CURRENCIES,
   QR_LANGUAGES,
@@ -117,11 +118,14 @@ export default function CompanyPresetDialog({
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
+  const toast = useToast();
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('md'));
   const [form, setForm] = useState<CompanyPresetRecord>(blankCompanyPreset);
+  const [initial, setInitial] = useState(form);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const logoInput = useRef<HTMLInputElement>(null);
   // A new preset starts in the app's language; editing an existing one never
   // touches its already-chosen language.
@@ -129,14 +133,16 @@ export default function CompanyPresetDialog({
 
   useEffect(() => {
     if (open) {
-      setForm(
-        preset
-          ? { ...blankCompanyPreset(), ...preset }
-          : { ...blankCompanyPreset(), qrLanguage: settings?.language ?? 'EN' },
-      );
+      const start = preset
+        ? { ...blankCompanyPreset(), ...preset }
+        : { ...blankCompanyPreset(), qrLanguage: settings?.language ?? 'EN' };
+      setForm(start);
+      setInitial(start);
       setError(null);
     }
   }, [open, preset, settings]);
+
+  const { requestClose, discardDialog } = useCloseGuard(JSON.stringify(form) !== JSON.stringify(initial), onClose);
 
   const update = (patch: Partial<CompanyPresetRecord>) => setForm((current) => ({ ...current, ...patch }));
 
@@ -197,15 +203,19 @@ export default function CompanyPresetDialog({
 
   const uploadLogo = async (file: File) => {
     setError(null);
-    const body = new FormData();
-    body.append('file', file);
-    const res = await fetch('/api/files', { method: 'POST', body });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(data.error ?? t('companyPresetDialog.logoUploadFailed'));
-      return;
+    setUploading(true);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const res = await fetch('/api/files', { method: 'POST', body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error);
+      update({ logoFileId: data._id });
+    } catch (err) {
+      setError((err instanceof Error && err.message) || t('companyPresetDialog.logoUploadFailed'));
+    } finally {
+      setUploading(false);
     }
-    update({ logoFileId: data._id });
   };
 
   const save = async () => {
@@ -220,6 +230,7 @@ export default function CompanyPresetDialog({
       if (preset?._id) await send(`/api/company-presets/${preset._id}`, 'PATCH', payload);
       else await send('/api/company-presets', 'POST', payload);
 
+      toast(t('companyPresets.saved'));
       onSaved();
       onClose();
     } catch (err) {
@@ -230,12 +241,12 @@ export default function CompanyPresetDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={fullScreen}>
+    <Dialog open={open} onClose={busy ? undefined : requestClose} fullWidth maxWidth="md" fullScreen={fullScreen}>
       <Form onSubmit={save} sx={{ display: 'contents' }}>
         <DialogTitle>{preset?._id ? t('companyPresetDialog.editTitle') : t('companyPresetDialog.newTitle')}</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={3}>
-            {error && <Alert severity="error">{error}</Alert>}
+            <ErrorNote error={error} />
 
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, md: 8 }}>
@@ -274,9 +285,9 @@ export default function CompanyPresetDialog({
                     {form.name.slice(0, 1).toUpperCase()}
                   </Avatar>
                   <Box>
-                    <Button size="small" variant="outlined" onClick={() => logoInput.current?.click()}>
+                    <BusyButton size="small" variant="outlined" busy={uploading} onClick={() => logoInput.current?.click()}>
                       {t('companyPresetDialog.uploadLogo')}
-                    </Button>
+                    </BusyButton>
                     <input
                         ref={logoInput}
                         hidden
@@ -302,9 +313,9 @@ export default function CompanyPresetDialog({
               </Grid>
             </Grid>
 
-            <Divider textAlign="left">
-              <Typography variant="overline" component="h3">{t('companyPresetDialog.creditorSection')}</Typography>
-            </Divider>
+            <Typography variant="h6" component="h3" sx={{ borderTop: 1, borderColor: 'divider', pt: 3 }}>
+              {t('companyPresetDialog.creditorSection')}
+            </Typography>
 
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, md: 6 }}>
@@ -363,9 +374,9 @@ export default function CompanyPresetDialog({
               </Grid>
             </Grid>
 
-            <Divider textAlign="left">
-              <Typography variant="overline" component="h3">{t('companyPresetDialog.invoiceDefaultsSection')}</Typography>
-            </Divider>
+            <Typography variant="h6" component="h3" sx={{ borderTop: 1, borderColor: 'divider', pt: 3 }}>
+              {t('companyPresetDialog.invoiceDefaultsSection')}
+            </Typography>
 
             <Grid container spacing={2}>
               <Grid size={{ xs: 6, md: 3 }}>
@@ -512,9 +523,9 @@ export default function CompanyPresetDialog({
               </Grid>
             </Grid>
 
-            <Divider textAlign="left">
-              <Typography variant="overline" component="h3">{t('companyPresetDialog.lineItemGroupsSection')}</Typography>
-            </Divider>
+            <Typography variant="h6" component="h3" sx={{ borderTop: 1, borderColor: 'divider', pt: 3 }}>
+              {t('companyPresetDialog.lineItemGroupsSection')}
+            </Typography>
 
             <Stack spacing={1.5}>
               <Typography variant="body2" color="text.secondary">
@@ -525,7 +536,7 @@ export default function CompanyPresetDialog({
                 {form.lineGroups.map((group, index) => (
                   <Paper key={index} variant="outlined" sx={{ p: 1.5 }}>
                     <Grid container spacing={1.5} alignItems="center">
-                      <Grid size={{ xs: 12, sm: 5 }}>
+                      <Grid size={{ xs: 12, sm: 4 }}>
                         <Field
                           label={t('companyPresetDialog.groupName')}
                           placeholder={t('companyPresetDialog.groupNamePlaceholder')}
@@ -535,7 +546,7 @@ export default function CompanyPresetDialog({
                           fullWidth
                         />
                       </Grid>
-                      <Grid size={{ xs: 4, sm: 2 }}>
+                      <Grid size={{ xs: 6, sm: 2 }}>
                         <Field
                           select
                           label={t('companyPresetDialog.unit')}
@@ -552,7 +563,7 @@ export default function CompanyPresetDialog({
                             ))}
                         </Field>
                       </Grid>
-                      <Grid size={{ xs: 4, sm: 2 }}>
+                      <Grid size={{ xs: 6, sm: 2 }}>
                         <DecimalField
                           label={t('companyPresetDialog.unitPrice')}
                           value={group.unitPrice}
@@ -560,7 +571,7 @@ export default function CompanyPresetDialog({
                           fullWidth
                         />
                       </Grid>
-                      <Grid size={{ xs: 3, sm: 2 }}>
+                      <Grid size={{ xs: 6, sm: 2 }}>
                         <Field
                           select
                           label={t('companyPresetDialog.vat')}
@@ -577,7 +588,7 @@ export default function CompanyPresetDialog({
                             ))}
                         </Field>
                       </Grid>
-                      <Grid size={{ xs: 1 }} sx={{ textAlign: 'right' }}>
+                      <Grid size={{ xs: 6, sm: 2 }} sx={{ textAlign: 'right' }}>
                         <IconButton onClick={() => removeLineGroup(index)} aria-label={t('invoiceEditor.removeGroup', { name: group.name || index + 1 })}>
                           <DeleteOutlineIcon />
                         </IconButton>
@@ -600,16 +611,13 @@ export default function CompanyPresetDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button
-            type="submit"
-            variant="contained"
-            disabled={busy}
-          >
-            {busy ? t('common.saving') : t('companyPresetDialog.save')}
-          </Button>
+          <Button onClick={requestClose} disabled={busy}>{t('common.cancel')}</Button>
+          <BusyButton type="submit" variant="contained" busy={busy} busyLabel={t('common.saving')} disabled={uploading}>
+            {t('companyPresetDialog.save')}
+          </BusyButton>
         </DialogActions>
       </Form>
+      {discardDialog}
     </Dialog>
   );
 }

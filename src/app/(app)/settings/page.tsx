@@ -1,12 +1,8 @@
 'use client';
 
 import {
-  Alert,
   Box,
   Button,
-  Card,
-  CardContent,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -31,7 +27,7 @@ import { Form, PasswordField } from '@/components/form';
 import CompanyPresets from '@/components/CompanyPresets';
 import Invites from '@/components/Invites';
 import LegalLinks from '@/components/LegalLinks';
-import { ErrorNote, Loading, PageHeader } from '@/components/ui';
+import { BusyButton, ErrorNote, LoadingRows, PageHeader, Section } from '@/components/ui';
 
 const LANGUAGE_NAMES: Record<QrLanguage, string> = {
   DE: 'Deutsch',
@@ -108,19 +104,14 @@ export default function SettingsPage() {
     <>
       <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
 
-      <ErrorNote error={error ?? loadError?.message} />
-
-      {isLoading ? (
-        <Loading />
-      ) : (
-        <Card>
-          <CardContent>
-            <Typography variant="h6" gutterBottom>
-              {t('settings.languageHeading')}
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-              {t('settings.languageDescription')}
-            </Typography>
+      <Stack spacing={3}>
+        {loadError && !data ? (
+          <ErrorNote error={loadError.message} onRetry={() => mutate()} />
+        ) : isLoading ? (
+          <LoadingRows rows={1} height={236} />
+        ) : (
+          <Section title={t('settings.languageHeading')} description={t('settings.languageDescription')}>
+            <ErrorNote error={error} />
             <Form onSubmit={save}>
               <Grid container spacing={2} alignItems="center">
                 <Grid size={{ xs: 12, sm: 6 }}>
@@ -144,33 +135,27 @@ export default function SettingsPage() {
                 </Grid>
               </Grid>
               <Stack direction="row" spacing={2} alignItems="center" sx={{ mt: 3 }}>
-                <Button type="submit" variant="contained" disabled={busy}>
-                  {busy ? t('settings.saving') : t('settings.save')}
-                </Button>
+                <BusyButton type="submit" variant="contained" busy={busy} busyLabel={t('settings.saving')}>
+                  {t('settings.save')}
+                </BusyButton>
                 {/* Always there, so that filling it in is announced. */}
                 <Typography variant="body2" color="success.main" role="status">
                   {saved && t('settings.saved')}
                 </Typography>
               </Stack>
             </Form>
-          </CardContent>
-        </Card>
-      )}
+          </Section>
+        )}
 
-      <CompanyPresets />
+        <CompanyPresets />
 
-      {data?.isAdmin && <Invites />}
+        {data?.isAdmin && <Invites />}
 
-      <Card sx={{ mt: 3 }}>
-        <CardContent>
-          <Typography variant="h6" gutterBottom>
-            {t('settings.accountHeading')}
-          </Typography>
-
+        <Section title={t('settings.accountHeading')}>
           <Form onSubmit={changePassword}>
             <Stack spacing={2} sx={{ maxWidth: 420 }}>
               <Typography variant="subtitle2" component="h3">{t('settings.passwordHeading')}</Typography>
-              {passwordError && <Alert severity="error">{passwordError}</Alert>}
+              <ErrorNote error={passwordError} />
               <PasswordField
                 label={t('settings.currentPassword')}
                 value={currentPassword}
@@ -183,15 +168,9 @@ export default function SettingsPage() {
                 onChange={(e) => setNewPassword(e.target.value)}
                 autoComplete="new-password"
               />
-              <Button
-                type="submit"
-                variant="outlined"
-                disabled={passwordBusy}
-                startIcon={passwordBusy ? <CircularProgress size={16} color="inherit" /> : undefined}
-                sx={{ alignSelf: 'flex-start' }}
-              >
+              <BusyButton type="submit" variant="outlined" busy={passwordBusy} sx={{ alignSelf: 'flex-start' }}>
                 {t('settings.changePassword')}
-              </Button>
+              </BusyButton>
             </Stack>
           </Form>
 
@@ -203,7 +182,7 @@ export default function SettingsPage() {
           <Typography variant="body2" color="text.secondary" sx={{ my: 1 }}>
             {t('settings.exportDescription')}
           </Typography>
-          <Button variant="outlined" startIcon={<DownloadIcon />} href="/api/account/export">
+          <Button variant="outlined" startIcon={<DownloadIcon />} href="/api/account/export" download>
             {t('settings.exportButton')}
           </Button>
 
@@ -218,8 +197,8 @@ export default function SettingsPage() {
           <Button variant="outlined" color="error" onClick={() => setDeleteOpen(true)}>
             {t('settings.deleteButton')}
           </Button>
-        </CardContent>
-      </Card>
+        </Section>
+      </Stack>
 
       <LegalLinks sx={{ mt: 4 }} />
 
@@ -228,7 +207,7 @@ export default function SettingsPage() {
           <DialogTitle>{t('settings.deleteConfirmTitle')}</DialogTitle>
           <DialogContent>
             <DialogContentText sx={{ mb: 2 }}>{t('settings.deleteConfirmMessage')}</DialogContentText>
-            {deleteError && <Alert severity="error" sx={{ mb: 2 }}>{deleteError}</Alert>}
+            <ErrorNote error={deleteError} />
             {/* Room for the field's floating label. */}
             <Box sx={{ pt: 1 }}>
               <PasswordField
@@ -244,15 +223,9 @@ export default function SettingsPage() {
             <Button onClick={() => setDeleteOpen(false)} disabled={deleteBusy}>
               {t('common.cancel')}
             </Button>
-            <Button
-              type="submit"
-              color="error"
-              variant="contained"
-              disabled={deleteBusy}
-              startIcon={deleteBusy ? <CircularProgress size={16} color="inherit" /> : undefined}
-            >
+            <BusyButton type="submit" color="error" variant="contained" busy={deleteBusy}>
               {t('settings.deleteConfirmLabel')}
-            </Button>
+            </BusyButton>
           </DialogActions>
         </Form>
       </Dialog>

@@ -8,7 +8,11 @@ export default function NewInvoicePage() {
   const { t } = useTranslation();
   return (
     <>
-      <PageHeader title={t('invoiceEditor.newInvoiceTitle')} subtitle={t('invoiceEditor.newInvoiceSubtitle')} />
+      <PageHeader
+        back={{ href: '/invoices', label: t('invoices.backToInvoices') }}
+        title={t('invoiceEditor.newInvoiceTitle')}
+        subtitle={t('invoiceEditor.newInvoiceSubtitle')}
+      />
       <InvoiceEditor />
     </>
   );

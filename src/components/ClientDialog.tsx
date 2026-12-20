@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Alert,
   Button,
   Dialog,
   DialogActions,
@@ -13,6 +12,9 @@ import Grid from '@mui/material/Grid2';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AddressFields, EmailField, Field, Form } from '@/components/form';
+import { useToast } from '@/components/Toast';
+import { BusyButton, ErrorNote } from '@/components/ui';
+import { useCloseGuard } from '@/components/UnsavedChanges';
 import { send } from '@/lib/client';
 
 export interface ClientRecord {
@@ -48,16 +50,22 @@ export default function ClientDialog({
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
+  const toast = useToast();
   const [form, setForm] = useState<ClientRecord>(blankClient);
+  const [initial, setInitial] = useState(form);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setForm(client ? { ...blankClient(), ...client } : blankClient());
+      const start = client ? { ...blankClient(), ...client } : blankClient();
+      setForm(start);
+      setInitial(start);
       setError(null);
     }
   }, [open, client]);
+
+  const { requestClose, discardDialog } = useCloseGuard(JSON.stringify(form) !== JSON.stringify(initial), onClose);
 
   const updateAddress = (patch: Partial<ClientRecord['address']>) =>
     setForm((current) => ({ ...current, address: { ...current.address, ...patch } }));
@@ -70,6 +78,7 @@ export default function ClientDialog({
       delete (payload as { _id?: string })._id;
       if (client?._id) await send(`/api/clients/${client._id}`, 'PATCH', payload);
       else await send('/api/clients', 'POST', payload);
+      toast(t('clients.saved'));
       onSaved();
       onClose();
     } catch (err) {
@@ -80,12 +89,12 @@ export default function ClientDialog({
   };
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+    <Dialog open={open} onClose={busy ? undefined : requestClose} fullWidth maxWidth="sm">
       <Form onSubmit={save} sx={{ display: 'contents' }}>
         <DialogTitle>{client?._id ? t('clientDialog.editTitle') : t('clientDialog.newTitle')}</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2}>
-            {error && <Alert severity="error">{error}</Alert>}
+            <ErrorNote error={error} />
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 7 }}>
                 <Field
@@ -124,12 +133,13 @@ export default function ClientDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>{t('common.cancel')}</Button>
-          <Button type="submit" variant="contained" disabled={busy}>
-            {busy ? t('common.saving') : t('clientDialog.save')}
-          </Button>
+          <Button onClick={requestClose} disabled={busy}>{t('common.cancel')}</Button>
+          <BusyButton type="submit" variant="contained" busy={busy} busyLabel={t('common.saving')}>
+            {t('clientDialog.save')}
+          </BusyButton>
         </DialogActions>
       </Form>
+      {discardDialog}
     </Dialog>
   );
 }

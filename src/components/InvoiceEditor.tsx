@@ -1,9 +1,6 @@
 'use client';
 
 import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
   Alert,
   Box,
   Button,
@@ -23,11 +20,11 @@ import {
 import Grid from '@mui/material/Grid2';
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
@@ -61,9 +58,12 @@ import {
   type InvoiceGroup,
   type InvoiceItem,
 } from '@/lib/totals';
-import { BOTTOM_BAR_HEIGHT, SIDEBAR_WIDTH } from './AppShell';
+import { BOTTOM_BAR_HEIGHT, CONTENT_MAX_WIDTH, SIDEBAR_WIDTH } from './AppShell';
 import { AddressFields, DecimalField, Field, Form, validate } from './form';
-import { ErrorNote, Loading } from './ui';
+import { ColumnLabel, ContinueButton, Step, TotalsRow, headerId, nextStep, type StepId } from './InvoiceEditorParts';
+import { useToast } from './Toast';
+import { BusyButton, ErrorNote, LoadingRows, tabularNums } from './ui';
+import { LeaveGuard } from './UnsavedChanges';
 
 interface PresetLineGroup {
   name: string;
@@ -181,138 +181,22 @@ function lineAmount(item: InvoiceItem, vatIncluded: boolean): number {
   return vatIncluded ? raw / (1 + rate / 100) : raw;
 }
 
-function TotalsRow({
-  label,
-  value,
-  emphasize = false,
-}: {
-  label: string;
-  value: string;
-  emphasize?: boolean;
-}) {
-  return (
-    <Stack
-      direction="row"
-      justifyContent="space-between"
-      flexWrap="wrap"
-      useFlexGap
-      columnGap={2}
-      sx={emphasize ? { borderTop: 1, borderColor: 'divider', pt: 1 } : undefined}
-    >
-      <Typography
-        component="dt"
-        variant={emphasize ? 'subtitle1' : 'body2'}
-        color={emphasize ? 'text.primary' : 'text.secondary'}
-        fontWeight={emphasize ? 700 : 400}
-      >
-        {label}
-      </Typography>
-      <Typography
-        component="dd"
-        variant={emphasize ? 'subtitle1' : 'body2'}
-        fontWeight={emphasize ? 700 : 500}
-        sx={{ fontVariantNumeric: 'tabular-nums', m: 0 }}
-      >
-        {value}
-      </Typography>
-    </Stack>
-  );
-}
-
-// The page behaves like a single-page wizard: each section collapses to a
-// one-line summary once the user moves on, and re-expanding it (its header,
-// or the section itself) is how they go back to change it. Only one section
-// is open at a time. Each is a form of its own, so Enter moves on to the next
-// one rather than creating the invoice halfway through.
-type StepId = 'settings' | 'client' | 'dates' | 'items' | 'message';
-const STEP_ORDER: StepId[] = ['settings', 'client', 'dates', 'items', 'message'];
-const nextStep = (id: StepId): StepId | null => STEP_ORDER[STEP_ORDER.indexOf(id) + 1] ?? null;
-
-const headerId = (id: StepId) => `step-${id}`;
-
-function Step({
-  id,
-  title,
-  summary,
-  active,
-  onToggle,
-  children,
-}: {
-  id: StepId;
-  title: string;
-  summary?: string;
-  active: boolean;
-  onToggle: (expanded: boolean) => void;
-  children: ReactNode;
-}) {
-  return (
-    <Accordion
-      data-step={id}
-      expanded={active}
-      onChange={(_e, expanded) => onToggle(expanded)}
-      disableGutters
-      slotProps={{ heading: { component: 'h2' } }}
-    >
-      <AccordionSummary
-        id={headerId(id)}
-        aria-controls={`${headerId(id)}-content`}
-        expandIcon={<ExpandMoreIcon />}
-        sx={{ scrollMarginTop: 88, '& .MuiAccordionSummary-content': { minWidth: 0 } }}
-      >
-        <Stack
-          component="span"
-          direction={{ xs: 'column', sm: 'row' }}
-          spacing={{ xs: 0.25, sm: 2 }}
-          alignItems={{ xs: 'flex-start', sm: 'center' }}
-          sx={{ width: '100%', minWidth: 0, pr: 1 }}
-        >
-          <Typography variant="h6" component="span" sx={{ flexShrink: { sm: 0 } }}>
-            {title}
-          </Typography>
-          {!active && summary && (
-            <Typography
-              variant="body2"
-              component="span"
-              color="text.secondary"
-              noWrap
-              sx={{ minWidth: 0, width: '100%' }}
-            >
-              {summary}
-            </Typography>
-          )}
-        </Stack>
-      </AccordionSummary>
-      <AccordionDetails>{children}</AccordionDetails>
-    </Accordion>
-  );
-}
-
-function ContinueButton() {
-  const { t } = useTranslation();
-  return (
-    <Stack direction="row" justifyContent="flex-end" sx={{ mt: 2 }}>
-      <Button type="submit" variant="outlined">
-        {t('common.continue')}
-      </Button>
-    </Stack>
-  );
-}
-
 export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
   const { t } = useTranslation();
+  const toast = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
   // A batch of logged work entries handed off from the entries page, all
   // sharing one preset and client - seeds this invoice's groups instead of
   // the usual "one blank line per preset group" default.
   const fromEntriesIds = searchParams.get('fromEntries');
-  const { data: presets } = useSWR<Preset[]>('/api/company-presets', fetcher);
-  const { data: clients } = useSWR<ClientRecord[]>('/api/clients', fetcher);
-  const { data: invoice, isLoading } = useSWR<Record<string, unknown>>(
+  const { data: presets, error: presetsError, mutate: mutatePresets } = useSWR<Preset[]>('/api/company-presets', fetcher);
+  const { data: clients, error: clientsError, mutate: mutateClients } = useSWR<ClientRecord[]>('/api/clients', fetcher);
+  const { data: invoice, error: invoiceError, mutate: mutateInvoice } = useSWR<Record<string, unknown>>(
     invoiceId ? `/api/invoices/${invoiceId}` : null,
     fetcher,
   );
-  const { data: sourceEntries } = useSWR<WorkEntryData[]>(
+  const { data: sourceEntries, error: entriesError, mutate: mutateEntries } = useSWR<WorkEntryData[]>(
     !invoiceId && fromEntriesIds ? `/api/entries?ids=${fromEntriesIds}` : null,
     fetcher,
   );
@@ -333,6 +217,8 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // What the form held when it was loaded or last saved; anything else is unsaved.
+  const [savedForm, setSavedForm] = useState<FormState | null>(null);
   // Wizard state: which section is currently expanded. An existing invoice
   // has every step already "done", so it loads fully collapsed; a new one
   // opens on the client step since the preset is already defaulted.
@@ -415,7 +301,9 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
 
   // Once loaded, open the first step that still needs the user's attention.
   useEffect(() => {
-    if (ready) setActiveSection(invoiceId || fromEntriesIds ? null : 'client');
+    if (!ready) return;
+    setActiveSection(invoiceId || fromEntriesIds ? null : 'client');
+    setSavedForm(form);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
@@ -466,6 +354,11 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
         roundTo5Cents: form.roundTo5Cents,
       }),
     [form.groups, form.vatIncluded, form.discountPercent, form.roundTo5Cents],
+  );
+
+  const dirty = useMemo(
+    () => savedForm !== null && JSON.stringify(form) !== JSON.stringify(savedForm),
+    [form, savedForm],
   );
 
   const multipleGroups = form.groups.length > 1;
@@ -652,6 +545,8 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
       const saved = invoiceId
         ? await send(`/api/invoices/${invoiceId}`, 'PATCH', payload)
         : await send('/api/invoices', 'POST', payload);
+      setSavedForm(form);
+      toast(invoiceId ? t('invoiceEditor.saved') : t('invoiceEditor.created'));
       router.push(`/invoices/${invoiceId ?? saved._id}`);
       router.refresh();
     } catch (err) {
@@ -661,23 +556,32 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
     }
   };
 
-  if (invoiceId && isLoading) return <Loading label={t('invoiceEditor.loadingInvoice')} />;
   if (presets && presets.length === 0) {
     return (
-      <Alert severity="info" action={<Button href="/settings#company-presets">{t('invoiceEditor.needsPresetAction')}</Button>}>
+      <Alert severity="info" action={<Button component={Link} href="/settings#company-presets">{t('invoiceEditor.needsPresetAction')}</Button>}>
         {t('invoiceEditor.needsPresetTitle')}
       </Alert>
     );
   }
 
+  if (!ready) {
+    const loadError = presetsError ?? clientsError ?? invoiceError ?? entriesError;
+    const reload = () => Promise.all([mutatePresets(), mutateClients(), mutateInvoice(), mutateEntries()]);
+    return loadError ? (
+      <ErrorNote error={loadError.message} onRetry={reload} />
+    ) : (
+      <LoadingRows rows={5} height={60} label={invoiceId && t('invoiceEditor.loadingInvoice')} />
+    );
+  }
+
   return (
-    <Stack ref={root} spacing={3} sx={{ pb: { xs: `calc(6rem + ${BOTTOM_BAR_HEIGHT})`, md: 12 } }}>
-      <ErrorNote error={error} />
+    <Stack ref={root} spacing={2} sx={{ pb: { xs: '6rem', md: 10 } }}>
+      <LeaveGuard dirty={dirty} />
 
       {ibanMissing && (
         <Alert
           severity="warning"
-          action={<Button href="/settings#company-presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
+          action={<Button component={Link} href="/settings#company-presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
         >
           {t('invoiceEditor.ibanMissingTitle')}
         </Alert>
@@ -686,7 +590,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
       {addressMissing && (
         <Alert
           severity="warning"
-          action={<Button href="/settings#company-presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
+          action={<Button component={Link} href="/settings#company-presets">{t('invoiceEditor.ibanMissingAction')}</Button>}
         >
           {t('invoiceEditor.addressMissingTitle')}
         </Alert>
@@ -880,17 +784,13 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                 sx={{
                   height: '100%',
                   p: 2,
-                  borderRadius: 2,
+                  borderRadius: 1,
                   bgcolor: 'action.hover',
                   border: 1,
                   borderColor: 'divider',
                 }}
               >
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ textTransform: 'uppercase', letterSpacing: 1 }}
-                >
+                <Typography variant="body2" color="text.secondary">
                   {t('invoiceEditor.billedToLabel')}
                 </Typography>
                 <Typography variant="subtitle1" fontWeight={700} sx={{ mt: 1 }}>
@@ -969,16 +869,17 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
       >
         <Form onSubmit={() => goTo(nextStep('items'))}>
           <Stack
-            direction="row"
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1}
             justifyContent="space-between"
-            alignItems="center"
+            alignItems={{ xs: 'flex-start', sm: 'center' }}
             sx={{ mb: 2 }}
           >
-            <Typography variant="subtitle2" color="text.secondary">
+            <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '72ch' }}>
               {t('invoiceEditor.itemsIntro')}
             </Typography>
             {!hasExtraGroup && (
-              <Button startIcon={<AddIcon />} onClick={addExtraGroup}>
+              <Button startIcon={<AddIcon />} onClick={addExtraGroup} sx={{ flexShrink: 0 }}>
                 {t('invoiceEditor.addExtraGroup')}
               </Button>
             )}
@@ -1038,55 +939,57 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                   </Stack>
 
                   {!group.simpleItems && (
-                    <Grid container spacing={1.5} sx={{ mb: 2 }}>
-                      <Grid size={{ xs: 4, md: 3 }}>
-                        <Field
-                          label={t('invoiceEditor.unit')}
-                          select
-                          value={settings.unit}
-                          onChange={(e) => updateGroupSettings(groupIndex, { unit: e.target.value })}
-                          helperText={t('invoiceEditor.unitHelper')}
-                          fullWidth
-                        >
-                          {[...new Set([settings.unit, ...UNIT_SUGGESTIONS])]
-                            .filter(Boolean)
-                            .map((unit) => (
-                              <MenuItem key={unit} value={unit}>
-                                {unit}
-                              </MenuItem>
-                            ))}
-                        </Field>
+                    <Box role="group" aria-labelledby={`group-${groupIndex}-settings`} sx={{ mb: 3 }}>
+                      <Typography id={`group-${groupIndex}-settings`} variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                        {t('invoiceEditor.unitHelper')}
+                      </Typography>
+                      <Grid container spacing={1.5}>
+                        <Grid size={{ xs: 4, md: 3 }}>
+                          <Field
+                            label={t('invoiceEditor.unit')}
+                            select
+                            value={settings.unit}
+                            onChange={(e) => updateGroupSettings(groupIndex, { unit: e.target.value })}
+                            fullWidth
+                          >
+                            {[...new Set([settings.unit, ...UNIT_SUGGESTIONS])]
+                              .filter(Boolean)
+                              .map((unit) => (
+                                <MenuItem key={unit} value={unit}>
+                                  {unit}
+                                </MenuItem>
+                              ))}
+                          </Field>
+                        </Grid>
+                        <Grid size={{ xs: 4, md: 3 }}>
+                          <DecimalField
+                            label={t('invoiceEditor.unitPrice')}
+                            value={settings.unitPrice}
+                            onChange={(value) => updateGroupSettings(groupIndex, { unitPrice: value })}
+                            fullWidth
+                          />
+                        </Grid>
+                        <Grid size={{ xs: 4, md: 3 }}>
+                          <Field
+                            label={t('invoiceEditor.vat')}
+                            select
+                            value={settings.vatRate}
+                            onChange={(e) =>
+                              updateGroupSettings(groupIndex, { vatRate: Number(e.target.value) })
+                            }
+                            fullWidth
+                          >
+                            {[...new Set([settings.vatRate, ...VAT_RATES])]
+                              .sort((a, b) => a - b)
+                              .map((rate) => (
+                                <MenuItem key={rate} value={rate}>
+                                  {rate}%
+                                </MenuItem>
+                              ))}
+                          </Field>
+                        </Grid>
                       </Grid>
-                      <Grid size={{ xs: 4, md: 3 }}>
-                        <DecimalField
-                          label={t('invoiceEditor.unitPrice')}
-                          value={settings.unitPrice}
-                          onChange={(value) => updateGroupSettings(groupIndex, { unitPrice: value })}
-                          helperText={t('invoiceEditor.unitHelper')}
-                          fullWidth
-                        />
-                      </Grid>
-                      <Grid size={{ xs: 4, md: 3 }}>
-                        <Field
-                          label={t('invoiceEditor.vat')}
-                          select
-                          value={settings.vatRate}
-                          onChange={(e) =>
-                            updateGroupSettings(groupIndex, { vatRate: Number(e.target.value) })
-                          }
-                          helperText={t('invoiceEditor.unitHelper')}
-                          fullWidth
-                        >
-                          {[...new Set([settings.vatRate, ...VAT_RATES])]
-                            .sort((a, b) => a - b)
-                            .map((rate) => (
-                              <MenuItem key={rate} value={rate}>
-                                {rate}%
-                              </MenuItem>
-                            ))}
-                        </Field>
-                      </Grid>
-                    </Grid>
+                    </Box>
                   )}
 
                   <Grid
@@ -1095,33 +998,15 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                     sx={{ display: { xs: 'none', sm: 'flex' }, px: 0.5, mb: 0.5 }}
                   >
                     <Grid size={{ sm: group.simpleItems ? 8 : 6 }}>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        sx={{ textTransform: 'uppercase', letterSpacing: 0.5 }}
-                      >
-                        {t('invoiceEditor.descriptionHeader')}
-                      </Typography>
+                      <ColumnLabel>{t('invoiceEditor.descriptionHeader')}</ColumnLabel>
                     </Grid>
                     {!group.simpleItems && (
                       <Grid size={{ sm: 2 }}>
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
-                          sx={{ textTransform: 'uppercase', letterSpacing: 0.5 }}
-                        >
-                          {t('invoiceEditor.qtyHeader')}
-                        </Typography>
+                        <ColumnLabel>{t('invoiceEditor.qtyHeader')}</ColumnLabel>
                       </Grid>
                     )}
                     <Grid size={{ sm: 3 }} sx={{ textAlign: 'right' }}>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        sx={{ textTransform: 'uppercase', letterSpacing: 0.5 }}
-                      >
-                        {t('invoiceEditor.amountHeader')}
-                      </Typography>
+                      <ColumnLabel>{t('invoiceEditor.amountHeader')}</ColumnLabel>
                     </Grid>
                     <Grid size={{ sm: 1 }} />
                   </Grid>
@@ -1172,7 +1057,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                               >
                                 {t('invoiceEditor.amountHeader')}
                               </Typography>
-                              <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                              <Typography variant="body2" sx={tabularNums}>
                                 {formatMoney(lineAmount(item, form.vatIncluded), form.currency)}
                               </Typography>
                             </Grid>
@@ -1188,7 +1073,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                             disabled={group.items.length === 1}
                             aria-label={t('invoiceEditor.removeLine', { number: itemIndex + 1, group: group.title || groupIndex + 1 })}
                           >
-                            <DeleteOutlineIcon fontSize="small" />
+                            <DeleteOutlineIcon />
                           </IconButton>
                         </Grid>
                       </Grid>
@@ -1215,7 +1100,7 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
                     >
                       {t('invoiceEditor.addLine')}
                     </Button>
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography variant="body2" fontWeight={600} sx={tabularNums}>
                       {t('invoiceEditor.groupSubtotal', {
                         amount: formatMoney(totals.groups[groupIndex]?.net ?? 0, form.currency),
                       })}
@@ -1226,6 +1111,41 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
             })}
           </Stack>
           <ContinueButton />
+        </Form>
+      </Step>
+
+      <Step
+        id="message"
+        title={t('invoiceEditor.steps.message')}
+        summary={messageSummary}
+        active={activeSection === 'message'}
+        onToggle={(expanded) => setActiveSection(expanded ? 'message' : null)}
+      >
+        <Form onSubmit={() => goTo(nextStep('message'))}>
+          <Grid container spacing={2}>
+            <Grid size={12}>
+              <Field
+                label={t('invoiceEditor.messageOnSlip')}
+                value={form.message}
+                onChange={(e) => update({ message: e.target.value.slice(0, MAX_MESSAGE_LENGTH) })}
+                helperText={t('invoiceEditor.messageOnSlipHelper', {
+                  length: form.message.length,
+                  max: MAX_MESSAGE_LENGTH,
+                })}
+                fullWidth
+              />
+            </Grid>
+            <Grid size={12}>
+              <Field
+                label={t('invoiceEditor.notes')}
+                value={form.notes}
+                onChange={(e) => update({ notes: e.target.value })}
+                multiline
+                minRows={2}
+                fullWidth
+              />
+            </Grid>
+          </Grid>
         </Form>
       </Step>
 
@@ -1280,78 +1200,50 @@ export default function InvoiceEditor({ invoiceId }: { invoiceId?: string }) {
         </CardContent>
       </Card>
 
-      <Step
-        id="message"
-        title={t('invoiceEditor.steps.message')}
-        summary={messageSummary}
-        active={activeSection === 'message'}
-        onToggle={(expanded) => setActiveSection(expanded ? 'message' : null)}
-      >
-        <Form onSubmit={() => goTo(nextStep('message'))}>
-          <Grid container spacing={2}>
-            <Grid size={12}>
-              <Field
-                label={t('invoiceEditor.messageOnSlip')}
-                value={form.message}
-                onChange={(e) => update({ message: e.target.value.slice(0, MAX_MESSAGE_LENGTH) })}
-                helperText={t('invoiceEditor.messageOnSlipHelper', {
-                  length: form.message.length,
-                  max: MAX_MESSAGE_LENGTH,
-                })}
-                fullWidth
-              />
-            </Grid>
-            <Grid size={12}>
-              <Field
-                label={t('invoiceEditor.notes')}
-                value={form.notes}
-                onChange={(e) => update({ notes: e.target.value })}
-                multiline
-                minRows={2}
-                fullWidth
-              />
-            </Grid>
-          </Grid>
-        </Form>
-      </Step>
-
       <Paper
-        elevation={3}
+        elevation={0}
+        square
         sx={{
           position: 'fixed',
           bottom: { xs: BOTTOM_BAR_HEIGHT, md: 0 },
           left: { xs: 0, md: `${SIDEBAR_WIDTH}px` },
           right: 0,
-          p: 2,
-          borderRadius: 0,
+          px: { xs: 2, sm: 3, lg: 5 },
+          py: { xs: 1, md: 2 },
           borderTop: 1,
           borderColor: 'divider',
           zIndex: (theme) => theme.zIndex.appBar,
         }}
       >
+        {/* Right by the button that failed, wherever the page is scrolled to. */}
+        <Box sx={{ maxWidth: CONTENT_MAX_WIDTH, mx: 'auto' }}>
+          <ErrorNote error={error} />
+        </Box>
         <Stack
           direction="row"
           spacing={2}
           alignItems="center"
           justifyContent="space-between"
-          sx={{ maxWidth: 1100, mx: 'auto' }}
+          sx={{ maxWidth: CONTENT_MAX_WIDTH, mx: 'auto' }}
         >
           <Box>
             <Typography variant="caption" color="text.secondary">
               {t('invoiceEditor.totalInclVat')}
             </Typography>
-            <Typography variant="h6" component="p" lineHeight={1.2}>
+            <Typography variant="h6" component="p" lineHeight={1.2} sx={tabularNums}>
               {formatMoney(totals.total, form.currency)}
             </Typography>
           </Box>
-          <Button
+          <BusyButton
             variant="contained"
             size="large"
             onClick={save}
-            disabled={busy || ibanMissing || addressMissing}
+            busy={busy}
+            busyLabel={t('common.saving')}
+            disabled={ibanMissing || addressMissing}
           >
-            {busy ? t('common.saving') : invoiceId ? t('invoiceEditor.saveChanges') : t('invoiceEditor.createInvoice')}
-          </Button>
+            {invoiceId ? t('invoiceEditor.saveChanges') : t('invoiceEditor.createInvoice')}
+          </BusyButton>
         </Stack>
       </Paper>
     </Stack>

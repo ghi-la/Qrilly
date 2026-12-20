@@ -3,9 +3,16 @@
 import type {} from '@mui/material/themeCssVarsAugmentation';
 import { createTheme } from '@mui/material/styles';
 
+// Fingers need bigger targets than a mouse does: 44px, as both Apple and WCAG ask.
+const TOUCH = '@media (pointer: coarse)';
+const TOUCH_TARGET = 44;
+
 /**
  * One theme holding both colour schemes as CSS variables, so switching (or
  * following the system) is pure CSS and the first paint is already right.
+ *
+ * Navy is for actions and red only ever means danger. The brand's own red stays
+ * in the logo: as the action colour it made "Save" and "Delete" look the same.
  */
 export const theme = createTheme({
   cssVariables: { colorSchemeSelector: 'data-color-scheme' },
@@ -14,37 +21,45 @@ export const theme = createTheme({
       palette: {
         // Button text stays readable (WCAG AA) on every colour below.
         contrastThreshold: 4.5,
-        primary: { main: '#B0293A' },
-        secondary: { main: '#1F5673' },
-        success: { main: '#2F7A57' },
-        warning: { main: '#D98C5F' },
-        background: { default: '#F7F5F3', paper: '#FFFFFF' },
-        divider: 'rgba(20,22,27,0.12)',
+        primary: { main: '#1E3A5F' },
+        secondary: { main: '#2563EB' },
+        success: { main: '#047857' },
+        warning: { main: '#B45309' },
+        error: { main: '#C81E1E' },
+        text: { primary: '#0F172A', secondary: '#475569' },
+        background: { default: '#F8FAFC', paper: '#FFFFFF' },
+        divider: '#DDE3EA',
       },
     },
     dark: {
       palette: {
         contrastThreshold: 4.5,
-        primary: { main: '#F07A88' },
-        secondary: { main: '#7DB6D3' },
-        success: { main: '#6CC09A' },
-        warning: { main: '#D98C5F' },
-        background: { default: '#15161A', paper: '#1C1E23' },
-        divider: 'rgba(255,255,255,0.12)',
+        primary: { main: '#9DBFEA' },
+        secondary: { main: '#7FB0FF' },
+        success: { main: '#4ADE9F' },
+        warning: { main: '#FBBF4D' },
+        error: { main: '#FB8585' },
+        text: { primary: '#F1F5F9', secondary: '#A9B6C8' },
+        background: { default: '#0F1520', paper: '#171F2C' },
+        divider: '#2C3747',
       },
     },
   },
-  shape: { borderRadius: 12 },
+  shape: { borderRadius: 8 },
   typography: {
     fontFamily: 'var(--font-body), system-ui, sans-serif',
     h1: { fontFamily: 'var(--font-display)', fontWeight: 700, letterSpacing: '-0.02em' },
     h2: { fontFamily: 'var(--font-display)', fontWeight: 700, letterSpacing: '-0.02em' },
     h3: { fontFamily: 'var(--font-display)', fontWeight: 600, letterSpacing: '-0.02em' },
-    h4: { fontFamily: 'var(--font-display)', fontWeight: 600, letterSpacing: '-0.01em' },
+    h4: { fontFamily: 'var(--font-display)', fontWeight: 700, letterSpacing: '-0.02em', fontSize: '1.75rem', lineHeight: 1.25 },
     h5: { fontFamily: 'var(--font-display)', fontWeight: 600 },
-    h6: { fontFamily: 'var(--font-display)', fontWeight: 600 },
+    h6: { fontFamily: 'var(--font-display)', fontWeight: 600, fontSize: '1.125rem', lineHeight: 1.4 },
+    subtitle1: { fontWeight: 600, lineHeight: 1.5 },
+    subtitle2: { fontWeight: 600 },
+    body2: { lineHeight: 1.5 },
+    caption: { lineHeight: 1.5 },
     button: { textTransform: 'none', fontWeight: 600 },
-    overline: { letterSpacing: '0.14em', fontWeight: 600 },
+    overline: { letterSpacing: '0.08em', fontWeight: 600 },
   },
   components: {
     MuiCssBaseline: {
@@ -68,31 +83,66 @@ export const theme = createTheme({
     MuiButtonBase: {
       styleOverrides: {
         root: ({ theme: t }) => ({
-          '&.Mui-focusVisible': { outline: `3px solid ${t.vars.palette.primary.main}`, outlineOffset: 2 },
+          touchAction: 'manipulation',
+          '&.Mui-focusVisible': { outline: `3px solid ${t.vars.palette.secondary.main}`, outlineOffset: 2 },
           // These fill a clipped container, which would cut an outer ring off.
           '&.MuiListItemButton-root, &.MuiMenuItem-root, &.MuiAccordionSummary-root': { outlineOffset: -3 },
         }),
       },
     },
-    MuiCard: {
-      defaultProps: { elevation: 0 },
-      styleOverrides: {
-        root: ({ theme: t }) => ({ border: `1px solid ${t.vars.palette.divider}`, borderRadius: 14 }),
-      },
+    MuiButton: {
+      defaultProps: { disableElevation: true },
+      styleOverrides: { root: { [TOUCH]: { minHeight: TOUCH_TARGET } } },
     },
-    MuiButton: { defaultProps: { disableElevation: true } },
-    MuiTextField: { defaultProps: { size: 'small' } },
-    MuiSelect: { defaultProps: { size: 'small' } },
-    MuiOutlinedInput: {
+    MuiIconButton: {
+      styleOverrides: { root: { [TOUCH]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET } } },
+    },
+    MuiCheckbox: {
+      styleOverrides: { root: { [TOUCH]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET } } },
+    },
+    MuiRadio: {
+      styleOverrides: { root: { [TOUCH]: { minWidth: TOUCH_TARGET, minHeight: TOUCH_TARGET } } },
+    },
+    MuiCard: {
+      defaultProps: { variant: 'outlined' },
+    },
+    MuiAccordion: {
+      // Flat and outlined like the cards they sit between.
+      defaultProps: { variant: 'outlined', disableGutters: true },
       styleOverrides: {
-        // MUI's default is too faint to find the field by (WCAG wants 3:1).
-        notchedOutline: ({ theme: t }) => ({
-          borderColor: '#85817C',
-          ...t.applyStyles('dark', { borderColor: '#85888F' }),
+        root: ({ theme: t }) => ({
+          '&, &:first-of-type, &:last-of-type': { borderRadius: t.vars.shape.borderRadius },
+          '&::before': { display: 'none' },
         }),
       },
     },
-    MuiTableCell: { styleOverrides: { head: { fontWeight: 700, whiteSpace: 'nowrap' } } },
+    MuiTextField: { defaultProps: { size: 'small' } },
+    MuiSelect: { defaultProps: { size: 'small' } },
+    MuiInputLabel: {
+      styleOverrides: {
+        // Follows the taller fields below.
+        sizeSmall: {
+          '&.MuiInputLabel-outlined:not(.MuiInputLabel-shrink)': { [TOUCH]: { transform: 'translate(14px, 11px) scale(1)' } },
+        },
+      },
+    },
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: {
+          '&.MuiInputBase-sizeSmall.MuiInputBase-multiline': { [TOUCH]: { paddingTop: 10.5, paddingBottom: 10.5 } },
+        },
+        input: {
+          '&.MuiInputBase-inputSizeSmall:not(.MuiInputBase-inputMultiline)': {
+            [TOUCH]: { paddingTop: 10.5, paddingBottom: 10.5 },
+          },
+        },
+        // MUI's default is too faint to find the field by (WCAG wants 3:1).
+        notchedOutline: ({ theme: t }) => ({
+          borderColor: '#7C8799',
+          ...t.applyStyles('dark', { borderColor: '#7A879B' }),
+        }),
+      },
+    },
     MuiChip: { styleOverrides: { root: { fontWeight: 600 } } },
   },
 });

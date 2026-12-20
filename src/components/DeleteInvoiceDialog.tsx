@@ -1,9 +1,7 @@
 'use client';
 
 import {
-  Alert,
   Button,
-  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -17,6 +15,7 @@ import {
 } from '@mui/material';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { BusyButton, ErrorNote } from '@/components/ui';
 import { send } from '@/lib/client';
 
 export default function DeleteInvoiceDialog({
@@ -60,7 +59,7 @@ export default function DeleteInvoiceDialog({
     <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="xs" fullWidth>
       <DialogTitle>{t('invoices.deleteTitle')}</DialogTitle>
       <DialogContent>
-        {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        <ErrorNote error={error} />
         <DialogContentText sx={{ mb: 2 }}>{t('invoices.deleteMessage')}</DialogContentText>
 
         {(invoice.entryCount ?? 0) > 0 && (
@@ -77,15 +76,9 @@ export default function DeleteInvoiceDialog({
         <Button onClick={onClose} disabled={busy}>
           {t('common.cancel')}
         </Button>
-        <Button
-          color="error"
-          variant="contained"
-          disabled={busy}
-          startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
-          onClick={remove}
-        >
+        <BusyButton color="error" variant="contained" busy={busy} onClick={remove}>
           {t('common.delete')}
-        </Button>
+        </BusyButton>
       </DialogActions>
     </Dialog>
   );

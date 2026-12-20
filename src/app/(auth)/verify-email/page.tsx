@@ -3,9 +3,6 @@
 import {
   Alert,
   Button,
-  Card,
-  CardContent,
-  Container,
   Stack,
   Typography,
 } from '@mui/material';
@@ -13,8 +10,9 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import AuthLayout from '@/components/AuthLayout';
 import { EmailField, Form } from '@/components/form';
-import { PageTitle } from '@/components/ui';
+import { BusyButton, Loading } from '@/components/ui';
 import { send } from '@/lib/client';
 
 function VerifyEmail() {
@@ -24,6 +22,7 @@ function VerifyEmail() {
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
   const [resent, setResent] = useState(false);
+  const [resending, setResending] = useState(false);
   const [resendError, setResendError] = useState<string | null>(null);
   const attempted = useRef(false);
 
@@ -45,61 +44,56 @@ function VerifyEmail() {
 
   const resend = async () => {
     setResendError(null);
+    setResending(true);
     try {
       await send('/api/resend-verification', 'POST', { email });
       setResent(true);
     } catch (err) {
       setResendError(err instanceof Error ? err.message : t('auth.somethingWentWrong'));
+    } finally {
+      setResending(false);
     }
   };
 
   return (
-    <Container component="main" maxWidth="xs" sx={{ py: { xs: 6, md: 10 } }}>
-      <PageTitle>{t('verifyEmail.title')}</PageTitle>
-      <Card>
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h5">{t('verifyEmail.title')}</Typography>
+    <AuthLayout title={t('verifyEmail.title')}>
+      {state === 'working' && <Loading label={t('verifyEmail.checking')} />}
 
-            {state === 'working' && <Typography variant="body2">{t('verifyEmail.checking')}</Typography>}
-            {state === 'done' && (
-              <>
-                <Alert severity="success">{t('verifyEmail.confirmed')}</Alert>
-                <Button component={Link} href="/login" variant="contained">
-                  {t('verifyEmail.goToSignIn')}
-                </Button>
-              </>
-            )}
+      {state === 'done' && (
+        <Stack spacing={2}>
+          <Alert severity="success">{t('verifyEmail.confirmed')}</Alert>
+          <Button component={Link} href="/login" variant="contained" size="large">
+            {t('verifyEmail.goToSignIn')}
+          </Button>
+        </Stack>
+      )}
 
-            {(state === 'failed' || state === 'idle') && (
-              <>
-                {state === 'failed' && <Alert severity="error">{message}</Alert>}
-                <Typography variant="body2" color="text.secondary">
-                  {t('verifyEmail.enterAddress')}
-                </Typography>
-                {resent && <Alert severity="info">{t('verifyEmail.resendNotice')}</Alert>}
-                {resendError && <Alert severity="error">{resendError}</Alert>}
-                <Form onSubmit={resend}>
-                  <Stack spacing={2}>
-                    <EmailField
-                      label={t('auth.email')}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      autoComplete="username"
-                      required
-                      fullWidth
-                    />
-                    <Button type="submit" variant="outlined">
-                      {t('verifyEmail.resend')}
-                    </Button>
-                  </Stack>
-                </Form>
-              </>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
-    </Container>
+      {(state === 'failed' || state === 'idle') && (
+        <Stack spacing={2}>
+          {state === 'failed' && <Alert severity="error">{message}</Alert>}
+          <Typography variant="body2" color="text.secondary">
+            {t('verifyEmail.enterAddress')}
+          </Typography>
+          {resent && <Alert severity="info">{t('verifyEmail.resendNotice')}</Alert>}
+          {resendError && <Alert severity="error">{resendError}</Alert>}
+          <Form onSubmit={resend}>
+            <Stack spacing={2}>
+              <EmailField
+                label={t('auth.email')}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="username"
+                required
+                fullWidth
+              />
+              <BusyButton type="submit" variant="contained" size="large" busy={resending} busyLabel={t('auth.working')}>
+                {t('verifyEmail.resend')}
+              </BusyButton>
+            </Stack>
+          </Form>
+        </Stack>
+      )}
+    </AuthLayout>
   );
 }
 

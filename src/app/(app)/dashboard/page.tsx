@@ -1,9 +1,10 @@
 'use client';
 
-import { Alert, Button, Card, CardContent, Stack, Typography } from '@mui/material';
+import { Alert, Button, Card, CardContent, Skeleton, Stack, Typography } from '@mui/material';
 import Grid from '@mui/material/Grid2';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AddIcon from '@mui/icons-material/Add';
+import DescriptionIcon from '@mui/icons-material/Description';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
@@ -11,11 +12,20 @@ import InvoiceCard, { type InvoiceCardData } from '@/components/InvoiceCard';
 import { fetcher } from '@/lib/client';
 import { INVOICE_TTL_DAYS } from '@/lib/expiry';
 import { isSwissIban } from '@/lib/qrbill';
-import { EmptyState, ErrorNote, ItemList, Loading, PageHeader, focusContent } from '@/components/ui';
+import {
+  EmptyState,
+  ErrorNote,
+  ItemList,
+  LoadingRows,
+  PageHeader,
+  focusContent,
+  linkCard,
+  tabularNums,
+} from '@/components/ui';
 
 export default function DashboardPage() {
   const { t } = useTranslation();
-  const { data: stats, mutate: mutateStats } = useSWR<{
+  const { data: stats, error: statsError, mutate: mutateStats } = useSWR<{
     invoiceCount: number;
     unbilledEntries: { count: number; clientCount: number };
   }>('/api/stats', fetcher);
@@ -37,13 +47,13 @@ export default function DashboardPage() {
     {
       href: '/invoices',
       label: t('dashboard.availableInvoices'),
-      value: stats?.invoiceCount ?? 0,
+      value: stats?.invoiceCount,
       caption: t('dashboard.availableCaption', { days: INVOICE_TTL_DAYS }),
     },
     {
       href: '/entries',
       label: t('dashboard.unbilledWork'),
-      value: stats?.unbilledEntries.count ?? 0,
+      value: stats?.unbilledEntries.count,
       caption: stats?.unbilledEntries.clientCount
         ? t('dashboard.clientsWaiting', { count: stats.unbilledEntries.clientCount })
         : t('dashboard.entriesLogged'),
@@ -84,20 +94,21 @@ export default function DashboardPage() {
 
       <Grid container spacing={2} sx={{ mb: 4 }}>
         {cards.map((card) => (
-          <Grid size={{ xs: 12, sm: 6 }} key={card.href}>
+          <Grid size={6} key={card.href}>
             <Card
               component={Link}
               href={card.href}
-              sx={{ display: 'block', height: '100%', textDecoration: 'none' }}
+              sx={{ display: 'block', height: '100%', textDecoration: 'none', ...linkCard }}
             >
               <CardContent>
-                <Typography variant="overline" color="text.secondary">
+                <Typography variant="subtitle2" color="text.secondary">
                   {card.label}
                 </Typography>
-                <Typography variant="h5" component="p" sx={{ mt: 0.5 }}>
-                  {card.value}
+                {/* A dash if it can't be known: a zero would be a claim. */}
+                <Typography variant="h4" component="p" sx={{ my: 0.5, ...tabularNums }}>
+                  {card.value ?? (statsError ? '–' : <Skeleton width="2ch" />)}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
+                <Typography variant="body2" color="text.secondary">
                   {card.caption}
                 </Typography>
               </CardContent>
@@ -111,15 +122,16 @@ export default function DashboardPage() {
       </Typography>
 
       {isLoading ? (
-        <Loading />
+        <LoadingRows />
       ) : error && !invoices ? (
-        <ErrorNote error={error.message} />
+        <ErrorNote error={error.message} onRetry={() => mutateInvoices()} />
       ) : (invoices ?? []).length === 0 ? (
         <EmptyState
+          icon={<DescriptionIcon />}
           title={t('dashboard.noInvoicesYet')}
           description={t('dashboard.noInvoicesDescription', { days: INVOICE_TTL_DAYS })}
           action={
-            <Button component={Link} href="/invoices/new" variant="contained">
+            <Button component={Link} href="/invoices/new" variant="outlined">
               {t('dashboard.newInvoice')}
             </Button>
           }

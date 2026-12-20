@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert, Button, Stack } from '@mui/material';
+import { Alert, Box, Button, Stack } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import DownloadIcon from '@mui/icons-material/Download';
 import VisibilityIcon from '@mui/icons-material/Visibility';
@@ -12,15 +12,17 @@ import useSWR from 'swr';
 import DeleteInvoiceDialog from '@/components/DeleteInvoiceDialog';
 import ExpiryChip from '@/components/ExpiryChip';
 import InvoiceEditor from '@/components/InvoiceEditor';
-import { EmptyState, ErrorNote, Loading, PageHeader } from '@/components/ui';
+import { useToast } from '@/components/Toast';
+import { EmptyState, ErrorNote, LoadingRows, PageHeader } from '@/components/ui';
 import { fetcher } from '@/lib/client';
 import { INVOICE_TTL_DAYS } from '@/lib/expiry';
 
 export default function InvoicePage() {
   const { t } = useTranslation();
+  const toast = useToast();
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { data: invoice, error } = useSWR(`/api/invoices/${id}`, fetcher);
+  const { data: invoice, error, mutate } = useSWR(`/api/invoices/${id}`, fetcher);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   // An old link to an expired invoice is an expected visit, not a failure.
@@ -38,12 +40,13 @@ export default function InvoicePage() {
       />
     );
   }
-  if (error && !invoice) return <ErrorNote error={error.message} />;
-  if (!invoice) return <Loading label={t('invoices.loadingInvoice')} />;
+  if (error && !invoice) return <ErrorNote error={error.message} onRetry={() => mutate()} />;
+  if (!invoice) return <LoadingRows rows={6} height={60} label={t('invoices.loadingInvoice')} />;
 
   return (
     <>
       <PageHeader
+        back={{ href: '/invoices', label: t('invoices.backToInvoices') }}
         title={t('invoices.invoiceWithNumber', { number: invoice.number })}
         subtitle={invoice.debtor?.name}
         action={<ExpiryChip expiresAt={invoice.expiresAt} />}
@@ -54,7 +57,7 @@ export default function InvoicePage() {
       </Alert>
 
       <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 3 }}>
-        <Button variant="contained" startIcon={<DownloadIcon />} href={`/api/invoices/${id}/pdf`}>
+        <Button variant="contained" startIcon={<DownloadIcon />} href={`/api/invoices/${id}/pdf`} download>
           {t('invoices.downloadPdf')}
         </Button>
         <Button
@@ -66,8 +69,9 @@ export default function InvoicePage() {
         >
           {t('invoices.preview')}
         </Button>
+        {/* Kept apart from the rest, so it isn't hit by accident. */}
+        <Box sx={{ flex: 1 }} />
         <Button
-          variant="outlined"
           color="error"
           startIcon={<DeleteOutlineIcon />}
           onClick={() => setDeleteOpen(true)}
@@ -82,7 +86,10 @@ export default function InvoicePage() {
         open={deleteOpen}
         invoice={invoice}
         onClose={() => setDeleteOpen(false)}
-        onDeleted={() => router.push('/invoices')}
+        onDeleted={() => {
+          toast(t('invoices.deleted'));
+          router.push('/invoices');
+        }}
       />
     </>
   );

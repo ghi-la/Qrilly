@@ -21,6 +21,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import DeleteInvoiceDialog from '@/components/DeleteInvoiceDialog';
 import ExpiryChip from '@/components/ExpiryChip';
+import { useToast } from '@/components/Toast';
+import { linkCard, tabularNums } from '@/components/ui';
 import { formatDate, formatMoney } from '@/lib/client';
 
 export interface InvoiceCardData {
@@ -48,13 +50,14 @@ export default function InvoiceCard({
   headingLevel?: 'h2' | 'h3';
 }) {
   const { t } = useTranslation();
+  const toast = useToast();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const closeMenu = () => setAnchor(null);
 
   const amount = (
-    <Typography variant="subtitle1" whiteSpace="nowrap">
+    <Typography variant="subtitle1" whiteSpace="nowrap" sx={{ ...tabularNums, minWidth: { sm: 120 }, textAlign: 'right' }}>
       {formatMoney(invoice.totals?.total ?? 0, invoice.currency)}
     </Typography>
   );
@@ -63,18 +66,12 @@ export default function InvoiceCard({
     <>
       {/* Only the title is the link, stretched over the card, so the menu button
           stays a separate control instead of sitting inside a link. */}
-      <Card
-        component="article"
-        sx={{
-          position: 'relative',
-          '&:has(a:focus-visible)': { outline: '3px solid', outlineColor: 'primary.main', outlineOffset: 2 },
-        }}
-      >
+      <Card component="article" sx={{ position: 'relative', ...linkCard }}>
         <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
           <Stack spacing={1}>
-            <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="flex-start">
+            <Stack direction="row" spacing={1} justifyContent="space-between" alignItems={{ xs: 'flex-start', sm: 'center' }}>
               <Stack sx={{ minWidth: 0, flex: 1 }}>
-                <Typography variant="subtitle1" component={headingLevel} noWrap>
+                <Typography variant="subtitle1" component={headingLevel} sx={{ overflowWrap: 'anywhere' }}>
                   <MuiLink
                     component={Link}
                     href={`/invoices/${invoice._id}`}
@@ -85,9 +82,9 @@ export default function InvoiceCard({
                     {invoice.debtor?.name || t('invoiceCard.untitledClient')}
                   </MuiLink>
                 </Typography>
-                <Typography variant="caption" color="text.secondary" noWrap>
-                  {invoice.number} - {t('invoiceCard.issued', { date: formatDate(invoice.issueDate) })}
-                  {showDueDate && ` - ${t('invoiceCard.due', { date: formatDate(invoice.dueDate) })}`}
+                <Typography variant="body2" color="text.secondary">
+                  {invoice.number} · {t('invoiceCard.issued', { date: formatDate(invoice.issueDate) })}
+                  {showDueDate && ` · ${t('invoiceCard.due', { date: formatDate(invoice.dueDate) })}`}
                 </Typography>
               </Stack>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
@@ -101,14 +98,13 @@ export default function InvoiceCard({
                   {amount}
                 </Stack>
                 <IconButton
-                  size="small"
                   aria-label={t('invoiceCard.quickActions', { number: invoice.number })}
                   aria-haspopup="menu"
                   aria-expanded={Boolean(anchor)}
                   onClick={(e) => setAnchor(e.currentTarget)}
                   sx={{ position: 'relative', zIndex: 1 }}
                 >
-                  <MoreVertIcon fontSize="small" />
+                  <MoreVertIcon />
                 </IconButton>
               </Stack>
             </Stack>
@@ -129,7 +125,7 @@ export default function InvoiceCard({
       </Card>
 
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={closeMenu}>
-        <MenuItem component="a" href={`/api/invoices/${invoice._id}/pdf`} onClick={closeMenu}>
+        <MenuItem component="a" href={`/api/invoices/${invoice._id}/pdf`} download onClick={closeMenu}>
           <ListItemIcon>
             <DownloadIcon fontSize="small" />
           </ListItemIcon>
@@ -165,7 +161,10 @@ export default function InvoiceCard({
         open={deleteOpen}
         invoice={invoice}
         onClose={() => setDeleteOpen(false)}
-        onDeleted={onChanged}
+        onDeleted={() => {
+          toast(t('invoices.deleted'));
+          return onChanged();
+        }}
       />
     </>
   );

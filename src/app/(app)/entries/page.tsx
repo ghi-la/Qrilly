@@ -9,7 +9,6 @@ import {
   Card,
   CardContent,
   Checkbox,
-  CircularProgress,
   Divider,
   IconButton,
   MenuItem,
@@ -17,6 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import EditIcon from '@mui/icons-material/Edit';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import Link from 'next/link';
@@ -25,7 +25,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import { DecimalField, Field, Form } from '@/components/form';
-import { ConfirmDialog, EmptyState, ErrorNote, ItemList, Loading, PageHeader, focusContent } from '@/components/ui';
+import { useToast } from '@/components/Toast';
+import {
+  BusyButton,
+  ConfirmDialog,
+  EmptyState,
+  ErrorNote,
+  ItemList,
+  LoadingRows,
+  PageHeader,
+  SCROLL_MARGIN,
+  focusContent,
+  tabularNums,
+} from '@/components/ui';
 import { dayFromToday, fetcher, formatDate, send, toDateInput } from '@/lib/client';
 
 interface PresetLineGroup {
@@ -102,11 +114,17 @@ const groupByInvoice = (entries: Entry[]) => [...Map.groupBy(entries, (entry) =>
 
 export default function EntriesPage() {
   const { t, i18n } = useTranslation();
+  const toast = useToast();
   const router = useRouter();
-  const { data: presets } = useSWR<PresetOption[]>('/api/company-presets', fetcher);
-  const { data: clients } = useSWR<ClientOption[]>('/api/clients', fetcher);
+  const { data: presets, error: presetsError, mutate: mutatePresets } = useSWR<PresetOption[]>('/api/company-presets', fetcher);
+  const { data: clients, error: clientsError, mutate: mutateClients } = useSWR<ClientOption[]>('/api/clients', fetcher);
   const { data: invoices } = useSWR<InvoiceOption[]>('/api/invoices', fetcher);
-  const { data: entries, error: loadError, isLoading, mutate } = useSWR<Entry[]>('/api/entries', fetcher);
+  const { data: entries, error: entriesError, mutate } = useSWR<Entry[]>('/api/entries', fetcher);
+  // Entries are shown by the names of their preset and client, so it takes all three.
+  const loaded = presets && clients && entries;
+  const loadError =
+    (!presets && presetsError) || (!clients && clientsError) || (!entries && entriesError) || undefined;
+  const reload = () => Promise.all([mutatePresets(), mutateClients(), mutate()]);
 
   const [entryForm, setEntryForm] = useState(blankEntryForm);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -155,6 +173,7 @@ export default function EntriesPage() {
       };
       if (editingId) await send(`/api/entries/${editingId}`, 'PATCH', payload);
       else await send('/api/entries', 'POST', payload);
+      toast(editingId ? t('entries.updated') : t('entries.added'));
       setEditingId(null);
       resetToAddMore();
       void mutate();
@@ -192,6 +211,7 @@ export default function EntriesPage() {
     try {
       await send(`/api/entries/${pendingDelete._id}`, 'DELETE');
       setPendingDelete(null);
+      toast(t('entries.deleted'));
       await mutate();
       focusContent();
     } catch (err) {
@@ -245,19 +265,21 @@ export default function EntriesPage() {
 
       <Card sx={{ mb: 3 }}>
         <CardContent>
-          <Typography ref={formHeading} tabIndex={-1} variant="h6" gutterBottom sx={{ scrollMarginTop: 88 }}>
+          <Typography ref={formHeading} tabIndex={-1} variant="h6" sx={{ mb: 2, scrollMarginTop: SCROLL_MARGIN }}>
             {editingId ? t('entries.editEntry') : t('entries.logWork')}
           </Typography>
           <ErrorNote error={entryError} />
 
-          {!presets || presets.length === 0 ? (
+          {!presets || !clients ? (
+            !loadError && <LoadingRows rows={3} height={40} />
+          ) : presets.length === 0 ? (
             <Alert
               severity="info"
               action={<Button component={Link} href="/settings#company-presets">{t('entries.needsPresetAction')}</Button>}
             >
               {t('entries.needsPresetTitle')}
             </Alert>
-          ) : !clients || clients.length === 0 ? (
+          ) : clients.length === 0 ? (
             <Alert
               severity="info"
               action={<Button component={Link} href="/clients">{t('entries.needsClientAction')}</Button>}
@@ -363,13 +385,15 @@ export default function EntriesPage() {
 
                 <Stack direction="row" spacing={1} justifyContent="flex-end">
                   {editingId && <Button onClick={cancelEdit}>{t('common.cancel')}</Button>}
-                  <Button
+                  <BusyButton
                     type="submit"
                     variant="contained"
-                    disabled={entryBusy || groupOptions.length === 0}
+                    busy={entryBusy}
+                    busyLabel={t('common.saving')}
+                    disabled={groupOptions.length === 0}
                   >
-                    {entryBusy ? t('common.saving') : editingId ? t('entries.save') : t('entries.add')}
-                  </Button>
+                    {editingId ? t('entries.save') : t('entries.add')}
+                  </BusyButton>
                 </Stack>
               </Stack>
             </Form>
@@ -377,12 +401,13 @@ export default function EntriesPage() {
         </CardContent>
       </Card>
 
-      {isLoading ? (
-        <Loading />
-      ) : loadError && !entries ? (
-        <ErrorNote error={loadError.message} />
+      {loadError ? (
+        <ErrorNote error={loadError.message} onRetry={reload} />
+      ) : !loaded ? (
+        <LoadingRows rows={2} height={220} />
       ) : groups.length === 0 ? (
         <EmptyState
+          icon={<AccessTimeIcon />}
           title={t('entries.nothingLoggedTitle')}
           description={t('entries.nothingLoggedDescription')}
         />
@@ -397,10 +422,10 @@ export default function EntriesPage() {
               <Card component="section" key={group.key}>
                 <CardContent>
                   <Stack sx={{ minWidth: 0 }}>
-                    <Typography variant="subtitle1" component="h2" noWrap>
+                    <Typography variant="subtitle1" component="h2" sx={{ overflowWrap: 'anywhere' }}>
                       {group.clientName}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary" noWrap>
+                    <Typography variant="body2" color="text.secondary">
                       {group.presetName}
                     </Typography>
                   </Stack>
@@ -465,20 +490,20 @@ export default function EntriesPage() {
                                         <Typography variant="body2" fontWeight={600}>
                                           {entry.groupName}
                                         </Typography>
-                                        <Typography variant="body2" color="text.secondary">
+                                        <Typography variant="body2" sx={tabularNums}>
                                           {entry.quantity} {entry.unit}
                                         </Typography>
-                                        <Typography variant="caption" color="text.secondary">
+                                        <Typography variant="body2" color="text.secondary" sx={tabularNums}>
                                           {formatDate(entry.entryDate)}
                                         </Typography>
                                       </Stack>
                                       {entry.note && (
-                                        <Typography variant="caption" color="text.secondary">
+                                        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                                           {entry.note}
                                         </Typography>
                                       )}
                                     </Stack>
-                                    <Stack direction="row" sx={{ flexShrink: 0 }}>
+                                    <Stack direction="row" spacing={{ xs: 0, sm: 1 }} sx={{ flexShrink: 0 }}>
                                       <IconButton
                                         size="small"
                                         onClick={() => startEdit(entry)}
@@ -515,26 +540,22 @@ export default function EntriesPage() {
                         <Button size="small" onClick={() => toggleSelectAll(ids)}>
                           {allSelected ? t('entries.deselectAll') : t('entries.selectAll')}
                         </Button>
-                        <Button
+                        <BusyButton
                           variant="contained"
-                          disabled={selectedIds.length === 0 || navigating}
-                          startIcon={navigating ? <CircularProgress size={16} color="inherit" /> : undefined}
+                          busy={navigating}
+                          disabled={selectedIds.length === 0}
                           onClick={() => createInvoiceFrom(selectedIds)}
                         >
                           {selectedIds.length > 0
                             ? t('entries.createInvoiceWithCount', { count: selectedIds.length })
                             : t('entries.createInvoice')}
-                        </Button>
+                        </BusyButton>
                       </Stack>
                     </>
                   ) : null}
 
                   {group.billed.length > 0 && (
-                    <Accordion
-                      variant="outlined"
-                      disableGutters
-                      sx={{ mt: 2, '&:before': { display: 'none' } }}
-                    >
+                    <Accordion sx={{ mt: 2 }}>
                       <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                         <Typography variant="body2" component="span" color="text.secondary">
                           {t('entries.billedWithCount', { count: group.billed.length })}
@@ -569,12 +590,12 @@ export default function EntriesPage() {
                                 <Stack spacing={1} sx={{ pl: 1 }}>
                                   {invoiceEntries.map((entry) => (
                                     <Stack key={entry._id} sx={{ minWidth: 0 }}>
-                                      <Typography variant="body2" noWrap>
-                                        {entry.groupName} - {entry.quantity} {entry.unit}
+                                      <Typography variant="body2">
+                                        {entry.groupName} · {entry.quantity} {entry.unit}
                                       </Typography>
-                                      <Typography variant="caption" color="text.secondary" noWrap>
+                                      <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                                         {formatDate(entry.entryDate)}
-                                        {entry.note ? ` - ${entry.note}` : ''}
+                                        {entry.note ? ` · ${entry.note}` : ''}
                                       </Typography>
                                     </Stack>
                                   ))}

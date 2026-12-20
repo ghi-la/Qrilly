@@ -28,7 +28,7 @@ export default function LegalPage({ doc }: { doc: LegalDoc }) {
         <Typography variant="h4" sx={{ mt: 3 }}>
           {t(`legal.${doc}`)}
         </Typography>
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {t('legal.lastUpdated', { date: LEGAL_UPDATED })}
         </Typography>
         <Stack spacing={3} sx={{ mt: 3 }}>
@@ -38,7 +38,7 @@ export default function LegalPage({ doc }: { doc: LegalDoc }) {
                 {section.heading}
               </Typography>
               {section.body.map((paragraph) => (
-                <Typography key={paragraph} variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                <Typography key={paragraph} sx={{ mb: 1 }}>
                   {paragraph}
                 </Typography>
               ))}

@@ -4,15 +4,18 @@ import { Button, Card, CardContent, IconButton, Stack, Typography } from '@mui/m
 import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import EditIcon from '@mui/icons-material/Edit';
+import PeopleIcon from '@mui/icons-material/People';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import useSWR from 'swr';
 import ClientDialog, { type ClientRecord } from '@/components/ClientDialog';
-import { ConfirmDialog, EmptyState, ErrorNote, ItemList, Loading, PageHeader, focusContent } from '@/components/ui';
+import { ConfirmDialog, EmptyState, ErrorNote, ItemList, LoadingRows, PageHeader, focusContent } from '@/components/ui';
+import { useToast } from '@/components/Toast';
 import { fetcher, send } from '@/lib/client';
 
 export default function ClientsPage() {
   const { t } = useTranslation();
+  const toast = useToast();
   const { data, error, isLoading, mutate } = useSWR<ClientRecord[]>('/api/clients', fetcher);
   const [editing, setEditing] = useState<ClientRecord | null>(null);
   const [open, setOpen] = useState(false);
@@ -27,6 +30,7 @@ export default function ClientsPage() {
     try {
       await send(`/api/clients/${pendingDelete._id}`, 'DELETE');
       setPendingDelete(null);
+      toast(t('clients.deleted'));
       await mutate();
       focusContent();
     } catch (err) {
@@ -56,15 +60,22 @@ export default function ClientsPage() {
       />
 
       {isLoading ? (
-        <Loading />
+        <LoadingRows height={82} />
       ) : error && !data ? (
-        <ErrorNote error={error.message} />
+        <ErrorNote error={error.message} onRetry={() => mutate()} />
       ) : (data ?? []).length === 0 ? (
         <EmptyState
+          icon={<PeopleIcon />}
           title={t('clients.noClientsSavedTitle')}
           description={t('clients.noClientsSavedDescription')}
           action={
-            <Button variant="contained" onClick={() => setOpen(true)}>
+            <Button
+              variant="outlined"
+              onClick={() => {
+                setEditing(null);
+                setOpen(true);
+              }}
+            >
               {t('clients.addClient')}
             </Button>
           }
@@ -73,19 +84,19 @@ export default function ClientsPage() {
         <ItemList>
           {(data ?? []).map((client) => (
             <Card component="li" key={client._id}>
-              <CardContent>
-                <Stack direction="row" spacing={2} alignItems="center">
+              <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                <Stack direction="row" spacing={1} alignItems="center">
                   <Stack sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="subtitle1" component="h2" noWrap>
+                    <Typography variant="subtitle1" component="h2" sx={{ overflowWrap: 'anywhere' }}>
                       {client.name}
                     </Typography>
-                    <Typography variant="caption" color="text.secondary" noWrap>
+                    <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                       {[
                         client.email,
                         [client.address?.zip, client.address?.city].filter(Boolean).join(' '),
                       ]
                         .filter(Boolean)
-                        .join(' - ')}
+                        .join(' · ')}
                     </Typography>
                   </Stack>
                   <IconButton

@@ -4,6 +4,8 @@ import { Box, Button, IconButton, MenuItem, Stack, TextField, Tooltip } from '@m
 import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
+import DescriptionIcon from '@mui/icons-material/Description';
+import SearchOffIcon from '@mui/icons-material/SearchOff';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +13,7 @@ import useSWR from 'swr';
 import InvoiceCard, { type InvoiceCardData } from '@/components/InvoiceCard';
 import { fetcher } from '@/lib/client';
 import { INVOICE_TTL_DAYS } from '@/lib/expiry';
-import { EmptyState, ErrorNote, ItemList, Loading, PageHeader, focusContent } from '@/components/ui';
+import { EmptyState, ErrorNote, ItemList, LoadingRows, PageHeader, focusContent } from '@/components/ui';
 
 type SortField = 'created' | 'client' | 'company' | 'amount' | 'number';
 
@@ -108,23 +110,33 @@ export default function InvoicesPage() {
       </Box>
 
       {isLoading ? (
-        <Loading />
+        <LoadingRows />
       ) : error && !data ? (
-        <ErrorNote error={error.message} />
+        <ErrorNote error={error.message} onRetry={() => mutate()} />
       ) : sorted.length === 0 ? (
-        <EmptyState
-          title={t('invoices.nothingHereTitle')}
-          description={
-            search
-              ? t('invoices.noMatchDescription')
-              : t('invoices.nothingHereDescription', { days: INVOICE_TTL_DAYS })
-          }
-          action={
-            <Button component={Link} href="/invoices/new" variant="contained">
-              {t('invoices.newInvoice')}
-            </Button>
-          }
-        />
+        search.trim() ? (
+          <EmptyState
+            icon={<SearchOffIcon />}
+            title={t('invoices.noMatchTitle')}
+            description={t('invoices.noMatchDescription')}
+            action={
+              <Button variant="outlined" onClick={() => setSearch('')}>
+                {t('invoices.clearSearch')}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={<DescriptionIcon />}
+            title={t('invoices.nothingHereTitle')}
+            description={t('invoices.nothingHereDescription', { days: INVOICE_TTL_DAYS })}
+            action={
+              <Button component={Link} href="/invoices/new" variant="outlined">
+                {t('invoices.newInvoice')}
+              </Button>
+            }
+          />
+        )
       ) : (
         <ItemList>
           {sorted.map((invoice) => (

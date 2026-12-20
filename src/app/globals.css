@@ -16,6 +16,14 @@ body {
   margin: 0;
 }
 
+/*
+ * Tabbing to a field scrolls it clear of what is fixed to the bottom: the
+ * invoice editor's save bar, and on phones the navigation under it.
+ */
+html {
+  scroll-padding-bottom: 8.5rem;
+}
+
 /* Keeps the sticky invoice action bar clear of the iOS home indicator. */
 body {
   padding-bottom: env(safe-area-inset-bottom);

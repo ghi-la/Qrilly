@@ -18,7 +18,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#B0293A',
+  // Matches the app bar in each scheme (see lib/theme.ts).
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#FFFFFF' },
+    { media: '(prefers-color-scheme: dark)', color: '#171F2C' },
+  ],
   colorScheme: 'light dark',
 };
 

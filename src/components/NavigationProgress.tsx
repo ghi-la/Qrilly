@@ -4,6 +4,7 @@ import { LinearProgress } from '@mui/material';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { Suspense, useEffect, useState } from 'react';
+import { inAppDestination } from '@/lib/navigation';
 
 /**
  * Next only swaps the page once the next route has loaded, so a click on a
@@ -20,14 +21,7 @@ function Bar() {
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0) return;
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const anchor = (event.target as HTMLElement).closest('a');
-      if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return;
-      const url = new URL(anchor.href, window.location.href);
-      if (url.origin !== window.location.origin || url.pathname.startsWith('/api/')) return;
-      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
-      setPending(true);
+      if (inAppDestination(event)) setPending(true);
     };
     document.addEventListener('click', onClick);
     return () => document.removeEventListener('click', onClick);

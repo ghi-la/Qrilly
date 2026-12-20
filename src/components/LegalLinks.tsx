@@ -18,7 +18,7 @@ export default function LegalLinks({ sx }: { sx?: SxProps<Theme> }) {
       sx={sx}
     >
       {(['terms', 'privacy'] as const).map((doc) => (
-        <MuiLink key={doc} component={Link} href={`/${doc}`} variant="caption" color="text.secondary">
+        <MuiLink key={doc} component={Link} href={`/${doc}`} variant="body2" color="text.secondary" sx={{ py: 1.5 }}>
           {t(`legal.${doc}`)}
         </MuiLink>
       ))}
